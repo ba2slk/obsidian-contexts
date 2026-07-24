@@ -1,6 +1,5 @@
 import { App, Modal, Notice, Setting, WorkspaceLeaf, TFile } from 'obsidian';
 import type ContextsPlugin from '../main';
-import { ContextsSettingTab } from 'src/settings';
 
 export class SwitchContextModal extends Modal {
     plugin: ContextsPlugin;

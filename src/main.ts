@@ -4,7 +4,6 @@ import { ContextsSettingTab } from './settings';
 import { SaveContextModal } from './modals/save-context-modal';
 import { SwitchContextModal } from './modals/switch-context-modal';
 import { ManageContextsModal } from './modals/manage-contexts-modal';
-import { Context } from 'vm';
 
 export default class ContextsPlugin extends Plugin {
     settings: ContextsPluginSettings;
@@ -47,7 +46,7 @@ export default class ContextsPlugin extends Plugin {
     }
 
     async loadSettings() {
-        this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+        this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData() as Partial<ContextsPluginSettings>);
     }
 
     async saveSettings() {
