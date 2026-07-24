@@ -53,12 +53,6 @@ Contexts supports **all file types** including **PDFs, Canvases, Images, and Mar
 3. Move the downloaded files into that folder.
 4. Reload Obsidian and enable the plugin in settings.
 
-### From Community Plugins (Coming Soon!)
-1. Open **Settings** > **Community plugins**.
-2. Turn off **Safe Mode**.
-3. Click **Browse** and search for `Contexts`.
-4. Click **Install** and then **Enable**.
-
 ## Contributing
 
 Contributions are welcome! If you have ideas for improvements or bugs to report, please open an issue or submit a pull request.
