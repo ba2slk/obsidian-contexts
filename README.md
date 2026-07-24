@@ -48,7 +48,7 @@ Contexts supports **all file types** including **PDFs, Canvases, Images, and Mar
 5. `BRAT` will automatically track and download the latest version of **Contexts** for you, as long as you keep it enabled.
 
 ### Manual Installation
-1. Download the `main.js`, `manifest.json`, and `styles.css` from the [Latest Release](https://github.com/ba2slk/obsidian-contexts/releases).
+1. Download the `main.js`, `manifest.json`, and `styles.css` from the latest release: https://github.com/ba2slk/obsidian-contexts/releases
 2. Create a folder named `contexts` inside your vault's plugin folder: `.obsidian/plugins/`.
 3. Move the downloaded files into that folder.
 4. Reload Obsidian and enable the plugin in settings.
