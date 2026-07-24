@@ -134,7 +134,7 @@ export class ManageContextsModal extends Modal {
                     .setDesc(`${context.items.length} items`)
                     .addButton(button => button
                         .setButtonText('Delete')
-                        .setDestructive()
+                        .setWarning()
                         .onClick(() => {
                             void (async () => {
                                 await this.plugin.deleteContext(context);
