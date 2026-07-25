@@ -1,4 +1,4 @@
-import { App, TFile, WorkspaceLeaf } from 'obsidian';
+import { App, FileView, TFile, WorkspaceLeaf } from 'obsidian';
 import { SavedContext } from './types';
 
 export interface ApplyResult {
@@ -6,6 +6,42 @@ export interface ApplyResult {
     opened: number;
     /** Paths in the context that no longer resolve to a file. */
     missing: string[];
+}
+
+function getLeafFilePath(app: App, leaf: WorkspaceLeaf): string | null {
+    const view = leaf.view;
+    if (view instanceof FileView) {
+        return view.file?.path ?? null;
+    }
+
+    // Since Obsidian 1.7.2, tabs not yet shown after startup hold a
+    // DeferredView instead of a FileView. Read the path from the view state
+    // rather than calling loadIfDeferred(), which would load every tab.
+    if (leaf.isDeferred) {
+        const path = leaf.getViewState().state?.file;
+        if (typeof path === 'string' && app.vault.getAbstractFileByPath(path) instanceof TFile) {
+            return path;
+        }
+    }
+
+    return null;
+}
+
+/**
+ * Paths of the files open in the main editor area. Sidebar leaves are
+ * deliberately excluded — contexts store editor tabs only.
+ */
+export function captureOpenFiles(app: App): string[] {
+    const paths: string[] = [];
+
+    app.workspace.iterateRootLeaves((leaf) => {
+        const path = getLeafFilePath(app, leaf);
+        if (path) {
+            paths.push(path);
+        }
+    });
+
+    return paths;
 }
 
 /**

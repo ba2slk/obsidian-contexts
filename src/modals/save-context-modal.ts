@@ -1,7 +1,8 @@
-import { App, Modal, Notice, Setting, WorkspaceLeaf, FileView, TFile } from 'obsidian';
+import { App, Modal, Notice, Setting } from 'obsidian';
 import type ContextsPlugin from '../main';
 import { SavedContext } from '../types';
 import { ConfirmOverwriteModal } from './confirm-overwrite-modal';
+import { captureOpenFiles } from '../workspace-io';
 
 export class SaveContextModal extends Modal {
     plugin: ContextsPlugin;
@@ -25,15 +26,8 @@ export class SaveContextModal extends Modal {
                 return;
             }
 
-            const leaves: WorkspaceLeaf[] = [];
-            this.app.workspace.iterateRootLeaves((leaf) => {
-                leaves.push(leaf);
-            });
+            const items = captureOpenFiles(this.app);
 
-            const items = leaves
-                .map(leaf => this.getLeafFilePath(leaf))
-                .filter((path): path is string => !!path);
-            
             if (items.length === 0) {
                 new Notice("No open files to save.");
                 return;
@@ -80,25 +74,6 @@ export class SaveContextModal extends Modal {
                 .setButtonText('Save')
                 .setCta()
                 .onClick(() => void saveAndClose()));
-    }
-
-    private getLeafFilePath(leaf: WorkspaceLeaf): string | null {
-        const view = leaf.view;
-        if (view instanceof FileView) {
-            return view.file?.path ?? null;
-        }
-
-        // Since Obsidian 1.7.2, tabs not yet shown after startup hold a
-        // DeferredView instead of a FileView. Read the path from the view state
-        // rather than calling loadIfDeferred(), which would load every tab.
-        if (leaf.isDeferred) {
-            const path = leaf.getViewState().state?.file;
-            if (typeof path === 'string' && this.app.vault.getAbstractFileByPath(path) instanceof TFile) {
-                return path;
-            }
-        }
-
-        return null;
     }
 
     onClose() {
