@@ -24,7 +24,17 @@ export class ContextsSettingTab extends PluginSettingTab {
                     await this.plugin.saveSettings();
                     this.plugin.refreshRibbonIcon();
                 }));
-                
+
+        new Setting(containerEl)
+            .setName('Auto-save on switch')
+            .setDesc('Save the current context before switching away from it.')
+            .addToggle(toggle => toggle
+                .setValue(this.plugin.settings.autoSaveOnSwitch)
+                .onChange(async (value) => {
+                    this.plugin.settings.autoSaveOnSwitch = value;
+                    await this.plugin.saveSettings();
+                }));
+
         new Setting(containerEl)
             .setName('Management')
             .setHeading();

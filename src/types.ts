@@ -6,9 +6,11 @@ export interface SavedContext {
 export interface ContextsPluginSettings {
     savedContexts: SavedContext[];
     showRibbonIcon: boolean;
+    autoSaveOnSwitch: boolean;
 }
 
 export const DEFAULT_SETTINGS: ContextsPluginSettings = {
     savedContexts: [],
-    showRibbonIcon: true
+    showRibbonIcon: true,
+    autoSaveOnSwitch: false
 }
