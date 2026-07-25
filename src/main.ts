@@ -2,10 +2,8 @@ import { Plugin, Notice } from 'obsidian';
 import { ContextsPluginSettings, DEFAULT_SETTINGS, SavedContext } from './types';
 import { ContextsSettingTab } from './settings';
 import { SaveContextModal } from './modals/save-context-modal';
-import { SwitchContextModal } from './modals/switch-context-modal';
-import { ManageContextsModal } from './modals/manage-contexts-modal';
 import { ContextStore } from './context-store';
-import { updateCurrentContext } from './actions';
+import { registerStaticCommands, refreshContextCommands } from './commands';
 
 const ACTIVE_CONTEXT_KEY = 'contexts:active';
 
@@ -14,6 +12,7 @@ export default class ContextsPlugin extends Plugin {
     ribbonIconEl: HTMLElement | null = null;
     isSwitching = false;
     store: ContextStore;
+    contextCommandIds: string[] = [];
 
     async onload() {
         await this.loadSettings();
@@ -24,6 +23,7 @@ export default class ContextsPlugin extends Plugin {
                 write: async (contexts) => {
                     this.settings.savedContexts = contexts;
                     await this.saveSettings();
+                    refreshContextCommands(this);
                 }
             },
             {
@@ -36,37 +36,8 @@ export default class ContextsPlugin extends Plugin {
 
         this.addSettingTab(new ContextsSettingTab(this.app, this));
 
-        this.addCommand({
-            id: 'save-context',
-            name: 'Save current context',
-            callback: () => {
-                new SaveContextModal(this.app, this).open();
-            }
-        });
-
-        this.addCommand({
-            id: 'update-current-context',
-            name: 'Update current context',
-            callback: () => {
-                void updateCurrentContext(this);
-            }
-        });
-
-        this.addCommand({
-            id: 'switch-context',
-            name: 'Switch context',
-            callback: () => {
-                new SwitchContextModal(this.app, this).open();
-            }
-        });
-        
-        this.addCommand({
-            id: 'manage-context',
-            name: 'Manage context',
-            callback: () => {
-                new ManageContextsModal(this.app, this).open();
-            }
-        })
+        registerStaticCommands(this);
+        refreshContextCommands(this);
     }
 
     onunload() {
