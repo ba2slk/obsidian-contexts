@@ -79,6 +79,13 @@ export async function updateCurrentContext(plugin: ContextsPlugin): Promise<void
         return;
     }
 
-    await plugin.store.upsert(active.name, items);
+    try {
+        await plugin.store.upsert(active.name, items);
+    } catch (error) {
+        console.error('Contexts: could not update context', error);
+        new Notice(`Could not update "${active.name}".`);
+        return;
+    }
+
     new Notice(`Context "${active.name}" updated.`);
 }

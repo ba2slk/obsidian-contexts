@@ -40,6 +40,18 @@ export function registerStaticCommands(plugin: ContextsPlugin): void {
  * the returned id yields "contexts:contexts:switch-to:…" and removes nothing.
  */
 export function refreshContextCommands(plugin: ContextsPlugin): void {
+    const ids = plugin.store.list().map(context => `${SWITCH_TO_PREFIX}${context.name}`);
+
+    // Plugin.addCommand() registers an unload hook (via Component.register()) that
+    // is only drained when the plugin unloads, not when the command is removed.
+    // Re-registering an unchanged set would still leak one closure per call, so
+    // skip the whole rebuild when the name set — the only thing that actually
+    // determines the command set — has not changed.
+    if (ids.length === plugin.contextCommandIds.length
+        && ids.every((id, index) => id === plugin.contextCommandIds[index])) {
+        return;
+    }
+
     for (const id of plugin.contextCommandIds) {
         plugin.removeCommand(id);
     }

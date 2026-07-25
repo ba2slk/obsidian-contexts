@@ -17,7 +17,7 @@ export class SwitchContextModal extends Modal {
             .setName('Switch context')
             .setHeading();
 
-        const activeName = this.plugin.store.getActiveName();
+        const activeName = this.plugin.store.getActive()?.name ?? null;
 
         this.plugin.store.list().forEach(context => {
             const summary = `${context.items.length} items`;
@@ -30,7 +30,11 @@ export class SwitchContextModal extends Modal {
                     .setCta()
                     .onClick(() => {
                         void (async () => {
-                            if (await switchToContext(this.plugin, context)) {
+                            // Resolve by name at call time, same as the per-context
+                            // hotkey commands: the context may have been deleted or
+                            // rewritten since this modal was opened.
+                            const target = this.plugin.store.get(context.name);
+                            if (target && await switchToContext(this.plugin, target)) {
                                 this.close();
                             }
                         })();
