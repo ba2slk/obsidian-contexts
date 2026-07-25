@@ -1,3 +1,10 @@
+/* Obsidian 1.12+ gives .setting-item-heading 16px of inline padding for the
+   settings tab's card layout, but modals reset that padding on regular items
+   only, leaving headings indented past the rows beneath them. */
+.modal:not(.mod-settings) .setting-item-heading {
+    padding-inline: 0;
+}
+
 .contexts-list-container {
     border: 1px solid var(--background-modifier-border);
     padding: 10px;

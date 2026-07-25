@@ -1,4 +1,4 @@
-import { App, Modal, TFile, TFolder } from 'obsidian';
+import { App, Modal, Setting, TFile, TFolder } from 'obsidian';
 
 export class FileSelectorModal extends Modal {
     onSelect: (path: string) => void;
@@ -17,7 +17,10 @@ export class FileSelectorModal extends Modal {
     display() {
         const { contentEl } = this;
         contentEl.empty();
-        contentEl.createEl('h2', { text: `Select file: ${this.currentPath}` });
+        new Setting(contentEl)
+            .setName('Select file')
+            .setDesc(this.currentPath)
+            .setHeading();
 
         const listContainer = contentEl.createDiv();
         
