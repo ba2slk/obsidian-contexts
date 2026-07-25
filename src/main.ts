@@ -5,6 +5,7 @@ import { SaveContextModal } from './modals/save-context-modal';
 import { SwitchContextModal } from './modals/switch-context-modal';
 import { ManageContextsModal } from './modals/manage-contexts-modal';
 import { ContextStore } from './context-store';
+import { updateCurrentContext } from './actions';
 
 const ACTIVE_CONTEXT_KEY = 'contexts:active';
 
@@ -40,6 +41,14 @@ export default class ContextsPlugin extends Plugin {
             name: 'Save current context',
             callback: () => {
                 new SaveContextModal(this.app, this).open();
+            }
+        });
+
+        this.addCommand({
+            id: 'update-current-context',
+            name: 'Update current context',
+            callback: () => {
+                void updateCurrentContext(this);
             }
         });
 

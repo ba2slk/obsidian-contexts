@@ -2,6 +2,7 @@ import { Notice } from 'obsidian';
 import type ContextsPlugin from './main';
 import { SavedContext } from './types';
 import { applyContext, captureOpenFiles, describeMissing } from './workspace-io';
+import { SaveContextModal } from './modals/save-context-modal';
 
 /** Switch to `target`, reporting the outcome. Returns whether the switch happened. */
 export async function switchToContext(plugin: ContextsPlugin, target: SavedContext): Promise<boolean> {
@@ -59,4 +60,25 @@ async function autoSave(plugin: ContextsPlugin, active: SavedContext): Promise<b
         new Notice(`Could not auto-save "${active.name}". Switch cancelled.`);
         return false;
     }
+}
+
+export async function updateCurrentContext(plugin: ContextsPlugin): Promise<void> {
+    const active = plugin.store.getActive();
+
+    // No active context yet, so there is nothing to update. Fall through to the
+    // normal save flow rather than leaving the command inert.
+    if (!active) {
+        new SaveContextModal(plugin.app, plugin).open();
+        return;
+    }
+
+    const items = captureOpenFiles(plugin.app);
+
+    if (items.length === 0) {
+        new Notice('No open files to save.');
+        return;
+    }
+
+    await plugin.store.upsert(active.name, items);
+    new Notice(`Context "${active.name}" updated.`);
 }
