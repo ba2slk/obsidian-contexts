@@ -49,6 +49,7 @@ export default class ContextsPlugin extends Plugin {
     async onExternalSettingsChange() {
         await this.loadSettings();
         this.refreshRibbonIcon();
+        refreshContextCommands(this);
     }
 
     async loadSettings() {
