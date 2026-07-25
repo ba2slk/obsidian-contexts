@@ -82,3 +82,72 @@ describe('ContextStore CRUD', () => {
         expect(h.store.get('nope')).toBeUndefined();
     });
 });
+
+describe('ContextStore active pointer', () => {
+    it('resolves the active context by name', () => {
+        const h = makeStore([{ name: 'A', items: ['a.md'] }], 'A');
+
+        expect(h.store.getActive()).toEqual({ name: 'A', items: ['a.md'] });
+    });
+
+    it('returns undefined when no context is active', () => {
+        const h = makeStore([{ name: 'A', items: ['a.md'] }], null);
+
+        expect(h.store.getActive()).toBeUndefined();
+    });
+
+    it('clears a pointer that names a context which no longer exists', () => {
+        const h = makeStore([{ name: 'A', items: ['a.md'] }], 'deleted-elsewhere');
+
+        expect(h.store.getActive()).toBeUndefined();
+        expect(h.pointer()).toBeNull();
+    });
+
+    it('clears the pointer when the active context is deleted', async () => {
+        const h = makeStore([{ name: 'A', items: ['a.md'] }], 'A');
+
+        await h.store.delete('A');
+
+        expect(h.pointer()).toBeNull();
+    });
+
+    it('leaves the pointer alone when a different context is deleted', async () => {
+        const h = makeStore([
+            { name: 'A', items: ['a.md'] },
+            { name: 'B', items: ['b.md'] }
+        ], 'A');
+
+        await h.store.delete('B');
+
+        expect(h.pointer()).toBe('A');
+    });
+});
+
+describe('ContextStore.autoSave', () => {
+    it('writes the items and reports success', async () => {
+        const h = makeStore([{ name: 'A', items: ['a.md'] }], 'A');
+
+        const saved = await h.store.autoSave('A', ['x.md', 'y.md']);
+
+        expect(saved).toBe(true);
+        expect(h.contexts()).toEqual([{ name: 'A', items: ['x.md', 'y.md'] }]);
+    });
+
+    it('refuses to overwrite a context with an empty capture', async () => {
+        const h = makeStore([{ name: 'A', items: ['a.md'] }], 'A');
+
+        const saved = await h.store.autoSave('A', []);
+
+        expect(saved).toBe(false);
+        expect(h.contexts()).toEqual([{ name: 'A', items: ['a.md'] }]);
+    });
+
+    it('refuses to write to a context that no longer exists', async () => {
+        const h = makeStore([{ name: 'A', items: ['a.md'] }], 'A');
+
+        const saved = await h.store.autoSave('gone', ['x.md']);
+
+        expect(saved).toBe(false);
+        expect(h.contexts()).toEqual([{ name: 'A', items: ['a.md'] }]);
+    });
+});
