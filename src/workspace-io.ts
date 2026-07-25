@@ -99,3 +99,7 @@ export async function applyContext(app: App, context: SavedContext): Promise<App
 
     return { opened: filesToOpen.length, missing };
 }
+
+export function describeMissing(count: number): string {
+    return count === 1 ? '1 file no longer exists' : `${count} files no longer exist`;
+}

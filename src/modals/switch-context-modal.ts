@@ -17,10 +17,14 @@ export class SwitchContextModal extends Modal {
             .setName('Switch context')
             .setHeading();
 
-        this.plugin.settings.savedContexts.forEach(context => {
+        const activeName = this.plugin.store.getActiveName();
+
+        this.plugin.store.list().forEach(context => {
+            const summary = `${context.items.length} items`;
+
             new Setting(contentEl)
                 .setName(context.name)
-                .setDesc(`${context.items.length} items`)
+                .setDesc(context.name === activeName ? `${summary} · current` : summary)
                 .addButton(button => button
                     .setButtonText('Switch')
                     .setCta()
