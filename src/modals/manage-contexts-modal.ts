@@ -93,22 +93,16 @@ export class ManageContextsModal extends Modal {
                         }
 
                         const executeSave = async () => {
-                            this.plugin.settings.savedContexts = this.plugin.settings.savedContexts.filter(c => c.name !== this.newContextName);
-                            
-                            this.plugin.settings.savedContexts.push({
-                                name: this.newContextName,
-                                items: [...this.newContextItems]
-                            });
-                            
-                            await this.plugin.saveSettings();
+                            await this.plugin.store.upsert(this.newContextName, this.newContextItems);
+
                             new Notice(`Context "${this.newContextName}" created.`);
-                            
+
                             this.newContextName = '';
                             this.newContextItems = [];
                             this.display();
                         };
 
-                        const exists = this.plugin.settings.savedContexts.some(c => c.name === this.newContextName);
+                        const exists = this.plugin.store.get(this.newContextName) !== undefined;
                         if (exists) {
                             new ConfirmOverwriteModal(this.app, this.newContextName, () => {
                                 void executeSave();
@@ -125,10 +119,10 @@ export class ManageContextsModal extends Modal {
             .setName('Existing contexts')
             .setHeading();
 
-        if (this.plugin.settings.savedContexts.length === 0) {
+        if (this.plugin.store.list().length === 0) {
             contentEl.createEl('p', {text: 'No saved contexts yet.'});
         } else {
-            this.plugin.settings.savedContexts.forEach(context => {
+            this.plugin.store.list().forEach(context => {
                 new Setting(contentEl)
                     .setName(context.name)
                     .setDesc(`${context.items.length} items`)

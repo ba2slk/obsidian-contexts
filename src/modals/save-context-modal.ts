@@ -1,6 +1,5 @@
 import { App, Modal, Notice, Setting } from 'obsidian';
 import type ContextsPlugin from '../main';
-import { SavedContext } from '../types';
 import { ConfirmOverwriteModal } from './confirm-overwrite-modal';
 import { captureOpenFiles } from '../workspace-io';
 
@@ -34,18 +33,14 @@ export class SaveContextModal extends Modal {
             }
 
             const executeSave = async () => {
-                this.plugin.settings.savedContexts = this.plugin.settings.savedContexts.filter(c => c.name !== contextName);
-                
-                const newContext: SavedContext = { name: contextName, items: items };
-                this.plugin.settings.savedContexts.push(newContext);
-                
-                await this.plugin.saveSettings();
-                
+                await this.plugin.store.upsert(contextName, items);
+                this.plugin.store.setActive(contextName);
+
                 new Notice(`Context "${contextName}" saved with ${items.length} items.`);
                 this.close();
             };
 
-            const exists = this.plugin.settings.savedContexts.some(c => c.name === contextName);
+            const exists = this.plugin.store.get(contextName) !== undefined;
 
             if (exists) {
                 new ConfirmOverwriteModal(this.app, contextName, () => {

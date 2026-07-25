@@ -4,14 +4,32 @@ import { ContextsSettingTab } from './settings';
 import { SaveContextModal } from './modals/save-context-modal';
 import { SwitchContextModal } from './modals/switch-context-modal';
 import { ManageContextsModal } from './modals/manage-contexts-modal';
+import { ContextStore } from './context-store';
+
+const ACTIVE_CONTEXT_KEY = 'contexts:active';
 
 export default class ContextsPlugin extends Plugin {
     settings: ContextsPluginSettings;
     ribbonIconEl: HTMLElement | null = null;
     isSwitching = false;
+    store: ContextStore;
 
     async onload() {
         await this.loadSettings();
+
+        this.store = new ContextStore(
+            {
+                read: () => this.settings.savedContexts,
+                write: async (contexts) => {
+                    this.settings.savedContexts = contexts;
+                    await this.saveSettings();
+                }
+            },
+            {
+                get: () => this.app.loadLocalStorage(ACTIVE_CONTEXT_KEY) as string | null,
+                set: (name) => { this.app.saveLocalStorage(ACTIVE_CONTEXT_KEY, name); }
+            }
+        );
 
         this.refreshRibbonIcon();
 
@@ -77,8 +95,7 @@ export default class ContextsPlugin extends Plugin {
     }
     
     async deleteContext(context: SavedContext): Promise<void> {
-        this.settings.savedContexts = this.settings.savedContexts.filter(c => c.name != context.name);
-        await this.saveSettings();
-        new Notice(`Context "${context.name}" deleted.`)
+        await this.store.delete(context.name);
+        new Notice(`Context "${context.name}" deleted.`);
     }
 }
