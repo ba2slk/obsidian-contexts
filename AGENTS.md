@@ -10,6 +10,7 @@ npm run dev       # rebuild main.js on change
 npm run lint
 npm test          # npx vitest run -t "name" runs a single test
 npm run build     # type check, then a production main.js
+npm run test:e2e -- <vault>   # real app, see docs/testing.md
 ```
 
 Lint, tests and build must pass before a change is done. CI runs the same three on pull requests and on `main`.
@@ -23,6 +24,7 @@ Lint, tests and build must pass before a change is done. CI runs the same three 
 - `src/commands.ts`: static commands and one `switch-to:<name>` command per context
 - `src/modals/`: UI only. Put logic in the files above.
 - `tests/`: `helpers.ts` drives the real plugin and modals against `stubs/obsidian.ts`
+- `tests/e2e/`: scenarios for the real app
 - `docs/adr/`: design decisions. Read the relevant one before changing behaviour it covers, and add one for decisions that are costly to reverse.
 
 ## Things that are easy to break
@@ -42,7 +44,7 @@ Mistakes here lose users' saved contexts, often on every synced device.
 ## Tests
 
 - Add a regression test with every bug fix, and check that it fails without the fix.
-- The stub only imitates Obsidian, including the behaviours listed above. If the app behaves differently, fix the stub first. Check changes to tabs, views or sync in the real app too, using a throwaway vault rather than a real one.
+- The stub only imitates Obsidian, including the behaviours listed above. If the app behaves differently, fix the stub first. Check changes to tabs, views, saving or sync in the real app too, as described in `docs/testing.md`. This takes over a window of the maintainer's app, so ask first, and use only a test vault.
 
 ## Conventions
 
