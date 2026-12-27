@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { FileView, TFile, TFolder, Modal, Notice } from 'obsidian';
-import { FakeEl, WorkspaceWindow } from './stubs/obsidian';
+import { WorkspaceWindow } from './stubs/obsidian';
 
 (globalThis as any).window ??= globalThis;
 import ContextsPlugin from '../src/main';
@@ -106,7 +106,6 @@ export function makeWorkspace(files: string[], tabs: string[]) {
                     if (focusNewTabs || !active) active = leaf;
                     return leaf;
                 },
-                containerEl: new FakeEl(),
                 rootSplit: {},
                 onLayoutReady: (callback: () => void) => { callback(); },
                 getMostRecentLeaf: () => active,

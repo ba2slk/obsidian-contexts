@@ -577,23 +577,20 @@ describe('checking the active context before saving', () => {
     it('shows whether the user is in a context, and which one', async () => {
         const h = await setup();
         const bar = h.plugin.statusBarEl;
-        const line = h.workspace.app.workspace.containerEl;
-        const shown = () => [
-            bar.textContent, bar.classes.has('contexts-is-active'), line.classes.has('contexts-is-active')
-        ];
-        expect(shown()).toEqual(['A', true, true]);
+        const shown = () => [bar.textContent, bar.classes.has('contexts-is-active')];
+        expect(shown()).toEqual(['A', true]);
 
         await h.run('switch-to:B');
-        expect(shown()).toEqual(['B', true, true]);
+        expect(shown()).toEqual(['B', true]);
 
         await h.run('leave-current-context');
-        expect(shown()).toEqual(['Roaming', false, false]);
+        expect(shown()).toEqual(['Roaming', false]);
 
         await h.run('restore-previous-tabs');
-        expect(shown()).toEqual(['A', true, true]);
+        expect(shown()).toEqual(['A', true]);
 
         await h.plugin.deleteContext({ name: 'A', items: [] });
-        expect(shown()).toEqual(['Roaming', false, false]);
+        expect(shown()).toEqual(['Roaming', false]);
         expect(bar.visible).toBe(true);
     });
 
@@ -609,19 +606,6 @@ describe('checking the active context before saving', () => {
 
         await h.run('update-current-context');
         expect(h.plugin.statusBarEl.children[0]).toBe(badge);
-    });
-
-    it('can turn the line off, and removes it with the plugin', async () => {
-        const h = await setup();
-        const line = h.workspace.app.workspace.containerEl;
-
-        await h.plugin.updateSettings((s: object) => ({ ...s, highlightActiveContext: false }));
-        expect(line.classes.size).toBe(0);
-        expect(h.plugin.statusBarEl.textContent).toBe('A');
-
-        await h.plugin.updateSettings((s: object) => ({ ...s, highlightActiveContext: true }));
-        h.plugin.onunload();
-        expect(line.classes.size).toBe(0);
     });
 
     it('opens the switch dialog from the status bar', async () => {

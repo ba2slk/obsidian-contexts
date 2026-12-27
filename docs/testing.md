@@ -48,7 +48,7 @@ Add an entry to `scenarios` in `tests/e2e/scenarios.js` that returns the actual 
 
 The scenarios do not cover these:
 
-- Mobile, where the line above the editor is the only sign of the active context
+- Mobile, where there is no status bar
 - Obsidian Sync or another sync tool between two devices. The scenarios only edit files from outside.
 - How notices, dialogs and the status bar look
 - Restarting the app. The scenarios only reload the plugin.

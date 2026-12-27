@@ -65,13 +65,6 @@ export class ContextsSettingTab extends PluginSettingTab {
                 .onChange(value => this.save({ autoSaveOnSwitch: value })));
 
         new Setting(containerEl)
-            .setName('Highlight active context')
-            .setDesc('Draw a line above the editor while you are in a context.')
-            .addToggle(toggle => toggle
-                .setValue(this.plugin.settings.highlightActiveContext)
-                .onChange(value => this.save({ highlightActiveContext: value })));
-
-        new Setting(containerEl)
             .setName('Management')
             .setHeading();
 

@@ -101,7 +101,7 @@ export default class ContextsPlugin extends Plugin {
     }
 
     onunload() {
-        this.app.workspace.containerEl.removeClass('contexts-is-active');
+
     }
 
     // data.json changed on disk, usually through sync.
@@ -203,12 +203,6 @@ export default class ContextsPlugin extends Plugin {
     /** Show whether the open tabs belong to a context, and which one. */
     refreshIndicator() {
         const name = this.store.getActive()?.name ?? null;
-
-        // Mobile has no status bar, so there the line is the only sign.
-        this.app.workspace.containerEl.toggleClass(
-            'contexts-is-active',
-            name !== null && this.settings.highlightActiveContext
-        );
 
         if (!this.statusBarEl) {
             return;

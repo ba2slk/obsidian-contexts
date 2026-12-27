@@ -85,7 +85,7 @@ flowchart TD
 | Overwriting from the save dialog | Give the same warnings as `Update current context` if the name is the active context | It is the same risk |
 | Confirmation dialogs | Check again when confirmed, and ask again if the saved list has changed | The user agreed to replace what they were shown |
 | `Leave current context` | Keep the tabs and drop the link to the context | Allows work that belongs to no context |
-| Showing the active context | A badge in the status bar, which also says when there is none, and a line above the editor that can be turned off | Shows where a save will go before it happens, and makes entering and leaving visible. Mobile has only the line |
+| Showing the active context | A badge in the status bar, which says `Roaming` when there is none. Desktop only; elsewhere the switch dialog marks the current context | Shows where a save will go before it happens, and makes entering and leaving visible. A line above the editor and marks on the tabs were tried and dropped as unclear or too much |
 | Renamed or moved files | Update the path in saved lists and in the remembered list | Otherwise a rename looks like a tab change |
 
 ### Reading and writing
