@@ -42,16 +42,26 @@ export function renamedPath(path: string, from: string, to: string): string {
     return path === from || path.startsWith(`${from}/`) ? to + path.slice(from.length) : path;
 }
 
+export function renameInContexts(contexts: SavedContext[], from: string, to: string): SavedContext[] {
+    return contexts.map(context => ({ ...context, items: context.items.map(path => renamedPath(path, from, to)) }));
+}
+
 export function renameInState(state: ActiveState, from: string, to: string): ActiveState {
     const rename = (path: string) => renamedPath(path, from, to);
     return { name: state.name, loaded: state.loaded.map(rename), unopened: state.unopened.map(rename) };
+}
+
+export interface FileLookup {
+    exists(path: string): boolean;
+    /** Open in a pop-out window, so missing from the main window but not closed. */
+    isInPopout(path: string): boolean;
 }
 
 export class ContextStore {
     constructor(
         private readonly persistence: ContextPersistence,
         private readonly pointer: ActivePointer,
-        private readonly fileExists: (path: string) => boolean
+        private readonly files: FileLookup
     ) {}
 
     list(): SavedContext[] {
@@ -100,6 +110,11 @@ export class ContextStore {
         this.pointer.set(state);
     }
 
+    /** Whether the user could have closed `path`, so that saving without it drops it. */
+    private isClosable(path: string, state: ActiveState): boolean {
+        return !state.unopened.includes(path) && this.files.exists(path) && !this.files.isInPopout(path);
+    }
+
     /**
      * Remember which files of the active context are missing from the vault.
      * Obsidian closes their tabs, which must not look like the user closing them
@@ -111,16 +126,31 @@ export class ContextStore {
             return;
         }
 
-        const unopened = state.loaded.filter(path => state.unopened.includes(path) || !this.fileExists(path));
+        const unopened = state.loaded.filter(path => state.unopened.includes(path) || !this.files.exists(path));
         if (!sameList(unopened, state.unopened)) {
             this.pointer.set({ ...state, unopened });
+        }
+    }
+
+    /** Once a file has been open here, closing it is the user's choice again. */
+    markOpened(path: string): void {
+        const state = this.pointer.get();
+        if (state?.unopened.includes(path)) {
+            this.pointer.set({ ...state, unopened: state.unopened.filter(other => other !== path) });
         }
     }
 
     /** Whether the open tabs show exactly the files of `list` that this device can open. */
     private shows(open: string[], list: string[], state: ActiveState): boolean {
         return sameList(open, list.filter(path =>
-            open.includes(path) || (!state.unopened.includes(path) && this.fileExists(path))));
+            open.includes(path) || this.isClosable(path, state)));
+    }
+
+    /** Whether loading the active context again would bring back exactly the open tabs. */
+    isSaved(open: string[]): boolean {
+        const context = this.getActive();
+        const state = this.pointer.get();
+        return !!context && !!state && this.shows(open, context.items, state);
     }
 
     /** Whether saving `open` would overwrite an edit that this device has not loaded. */
@@ -129,7 +159,7 @@ export class ContextStore {
         const state = this.pointer.get();
         return !!context && !!state
             && !sameList(context.items, state.loaded)
-            && !this.shows(open, context.items, state);
+            && !this.isSaved(open);
     }
 
     /** Compare the open tabs with what this device loaded. The first match wins. */
@@ -140,7 +170,7 @@ export class ContextStore {
             return 'none';
         }
 
-        if (this.shows(open, state.loaded, state) || this.shows(open, context.items, state)) {
+        if (this.shows(open, state.loaded, state) || this.isSaved(open)) {
             return 'clean';
         }
         if (this.wouldOverwriteEdit(open)) {
@@ -149,7 +179,7 @@ export class ContextStore {
 
         // Closing tabs is normal use. Closing most of them and opening others
         // looks like different work that happens to share a file.
-        const opened = state.loaded.filter(path => !state.unopened.includes(path) && this.fileExists(path));
+        const opened = state.loaded.filter(path => open.includes(path) || this.isClosable(path, state));
         const left = opened.filter(path => open.includes(path)).length;
         const added = open.some(path => !state.loaded.includes(path));
         return left === 0 || (added && left * 2 < opened.length) ? 'unrelated' : 'changed';
@@ -169,7 +199,7 @@ export class ContextStore {
         const result = await this.replace(state.name, expected, current => {
             merged = [...open];
             current.forEach((path, index) => {
-                if (!merged.includes(path) && (state.unopened.includes(path) || !this.fileExists(path))) {
+                if (!merged.includes(path) && !this.isClosable(path, state)) {
                     merged.splice(index, 0, path);
                 }
             });
@@ -177,24 +207,17 @@ export class ContextStore {
         });
 
         if (result === 'saved') {
-            this.setActive(state.name, merged, merged.filter(path => !open.includes(path)));
+            this.setActive(state.name, merged, merged.filter(path =>
+                state.unopened.includes(path) ? !open.includes(path) : !this.files.exists(path)));
         }
         return result;
     }
 
-    /** Follow a renamed or moved file or folder in every list. */
-    async renamePath(from: string, to: string): Promise<void> {
+    /** Follow a renamed or moved file or folder in what this device remembers. */
+    renameInActive(from: string, to: string): void {
         const state = this.pointer.get();
         if (state) {
             this.pointer.set(renameInState(state, from, to));
-        }
-
-        const isAffected = (path: string) => renamedPath(path, from, to) !== path;
-        if (this.list().some(context => context.items.some(isAffected))) {
-            await this.persistence.update(contexts => contexts.map(context => ({
-                ...context,
-                items: context.items.map(path => renamedPath(path, from, to))
-            })));
         }
     }
 

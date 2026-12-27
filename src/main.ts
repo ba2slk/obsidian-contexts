@@ -3,8 +3,9 @@ import { ContextsPluginSettings, DEFAULT_SETTINGS, SavedContext } from './types'
 import { ContextsSettingTab } from './settings';
 import { SaveContextModal } from './modals/save-context-modal';
 import { SwitchContextModal } from './modals/switch-context-modal';
-import { deleteContext, TabSnapshot } from './actions';
-import { ActiveState, ContextStore, renamedPath, renameInState } from './context-store';
+import { deleteContext, TabSnapshot, UNREADABLE } from './actions';
+import { ActiveState, ContextStore, renamedPath, renameInContexts, renameInState } from './context-store';
+import { isInPopout } from './workspace-io';
 import { registerStaticCommands, refreshContextCommands } from './commands';
 
 const ACTIVE_CONTEXT_KEY = 'contexts:active';
@@ -39,9 +40,14 @@ export default class ContextsPlugin extends Plugin {
     statusBarEl: HTMLElement | null = null;
     /** The running switch, save or delete. Only one may run at a time. */
     operation: Promise<unknown> | null = null;
+    operationStartedAt = 0;
+    /** Whether data.json was invalid when last read. Nothing is written while it is. */
+    isDataUnreadable = false;
     store: ContextStore;
     contextCommandIds: string[] = [];
     private dataQueue: Promise<unknown> = Promise.resolve();
+    /** Renames that are not in data.json yet, oldest first. */
+    private pendingRenames: { from: string, to: string }[] = [];
 
     async onload() {
         await this.loadSettings();
@@ -57,11 +63,14 @@ export default class ContextsPlugin extends Plugin {
             {
                 get: () => asActiveState(this.app.loadLocalStorage(ACTIVE_CONTEXT_KEY)),
                 set: (state) => {
-                    this.app.saveLocalStorage(ACTIVE_CONTEXT_KEY, state);
+                    this.saveOnDevice(ACTIVE_CONTEXT_KEY, state);
                     this.refreshIndicator();
                 }
             },
-            path => this.app.vault.getAbstractFileByPath(path) instanceof TFile
+            {
+                exists: path => this.app.vault.getAbstractFileByPath(path) instanceof TFile,
+                isInPopout: path => isInPopout(this.app, path)
+            }
         );
 
         this.addSettingTab(new ContextsSettingTab(this.app, this));
@@ -80,6 +89,13 @@ export default class ContextsPlugin extends Plugin {
         }));
         this.registerEvent(this.app.vault.on('delete', () => { void this.markMissing(); }));
 
+        // While a switch runs, it keeps track of what opened by itself.
+        this.registerEvent(this.app.workspace.on('file-open', file => {
+            if (file && !this.operation) {
+                this.store.markOpened(file.path);
+            }
+        }));
+
         // The vault is not indexed before this, so every file would look missing.
         this.app.workspace.onLayoutReady(() => { void this.markMissing(); });
     }
@@ -92,18 +108,35 @@ export default class ContextsPlugin extends Plugin {
     async onExternalSettingsChange() {
         await this.loadSettings();
         this.refresh();
+        await this.writeRenames();
+    }
+
+    /** Store something about this device. Obsidian ignores a failure, such as a full disk quota. */
+    private saveOnDevice(key: string, value: unknown) {
+        this.app.saveLocalStorage(key, value);
+        if (JSON.stringify(this.app.loadLocalStorage(key)) !== JSON.stringify(value)) {
+            throw new Error(`${key} was not stored`);
+        }
     }
 
     /** The tabs replaced by the last switch on this device. */
     getSnapshot(): TabSnapshot | null {
         const value = this.app.loadLocalStorage(SNAPSHOT_KEY) as Partial<TabSnapshot> | null;
         return value && Array.isArray(value.tabs) && value.tabs.every(tab => typeof tab === 'object')
-            ? { tabs: value.tabs, active: asActiveState(value.active) }
+            ? { tabs: value.tabs, active: asActiveState(value.active), unsaved: value.unsaved === true }
             : null;
     }
 
-    setSnapshot(snapshot: TabSnapshot) {
-        this.app.saveLocalStorage(SNAPSHOT_KEY, snapshot);
+    setSnapshot(snapshot: TabSnapshot | null) {
+        try {
+            this.saveOnDevice(SNAPSHOT_KEY, snapshot);
+        } catch (error) {
+            if (!snapshot) {
+                throw error;
+            }
+            // A view can store any amount of state. The files matter more.
+            this.saveOnDevice(SNAPSHOT_KEY, { ...snapshot, tabs: snapshot.tabs.filter(tab => 'file' in tab) });
+        }
     }
 
     /** Wait for the running operation, which holds paths and state of its own. */
@@ -126,18 +159,37 @@ export default class ContextsPlugin extends Plugin {
             await this.idle();
         }
 
-        const snapshot = this.getSnapshot();
-        if (snapshot) {
-            this.setSnapshot({
-                tabs: snapshot.tabs.map(tab => 'file' in tab ? { file: renamedPath(tab.file, from, to) } : tab),
-                active: snapshot.active && renameInState(snapshot.active, from, to)
-            });
+        try {
+            const snapshot = this.getSnapshot();
+            if (snapshot) {
+                this.setSnapshot({
+                    ...snapshot,
+                    tabs: snapshot.tabs.map(tab => 'file' in tab ? { file: renamedPath(tab.file, from, to) } : tab),
+                    active: snapshot.active && renameInState(snapshot.active, from, to)
+                });
+            }
+            this.store.renameInActive(from, to);
+        } catch (error) {
+            console.error('Contexts: could not follow a rename on this device', error);
         }
 
+        // In memory at once, so that the next command already uses the new path.
+        this.settings.savedContexts = renameInContexts(this.settings.savedContexts, from, to);
+        this.pendingRenames.push({ from, to });
+        await this.writeRenames();
+    }
+
+    /** Write renames to data.json. If that fails, they stay pending until the next read or write. */
+    private async writeRenames() {
         try {
-            await this.store.renamePath(from, to);
+            await this.enqueue(async () => {
+                // Renaming a folder reports every file in it, but the first write covers them all.
+                if (this.pendingRenames.length > 0) {
+                    await this.applyToDisk(() => null);
+                }
+            });
         } catch (error) {
-            console.error('Contexts: could not follow a rename', error);
+            console.error('Contexts: could not write a rename yet', error);
         }
     }
 
@@ -165,11 +217,12 @@ export default class ContextsPlugin extends Plugin {
         // Someone who has never saved a context does not need to know they are not in one.
         this.statusBarEl.toggle(name !== null || this.store.list().length > 0);
 
-        const text = name === null ? 'No context' : `Context: ${name}`;
+        const text = name ?? 'No context';
         if (this.statusBarEl.textContent !== text) {
             // A new element, so that its animation plays on every change.
             this.statusBarEl.empty();
             this.statusBarEl.createSpan({ text, cls: 'contexts-badge' });
+            this.statusBarEl.setAttribute('aria-label', name === null ? 'Not in a context' : 'Current context');
         }
         this.statusBarEl.toggleClass('contexts-is-active', name !== null);
     }
@@ -178,10 +231,11 @@ export default class ContextsPlugin extends Plugin {
     private async readSettings(): Promise<ContextsPluginSettings | null | undefined> {
         // loadData() returns undefined for a half-synced or otherwise invalid file.
         const data = await this.loadData() as unknown;
+        this.isDataUnreadable = typeof data !== 'object' || Array.isArray(data);
         if (data === null) {
             return null;
         }
-        return typeof data === 'object' && !Array.isArray(data) ? asSettings(data as object) : undefined;
+        return this.isDataUnreadable ? undefined : asSettings(data as object);
     }
 
     /** Run reads and writes of data.json one at a time. */
@@ -195,11 +249,11 @@ export default class ContextsPlugin extends Plugin {
         return this.enqueue(async () => {
             const settings = await this.readSettings();
             if (settings) {
-                this.settings = settings;
+                this.settings = this.withPendingRenames(settings);
             } else if (!this.settings) {
                 this.settings = asSettings({});
                 if (settings === undefined) {
-                    new Notice('Could not read your saved contexts. Nothing will be saved until data.json is readable.');
+                    new Notice(UNREADABLE);
                 }
             }
             // Otherwise keep what is in memory: the file is probably mid-sync.
@@ -212,30 +266,83 @@ export default class ContextsPlugin extends Plugin {
      * Rejects, leaving the file alone, if it cannot be read.
      */
     updateSettings(change: (settings: ContextsPluginSettings) => ContextsPluginSettings | null): Promise<void> {
-        return this.enqueue(async () => {
-            const onDisk = await this.readSettings();
-            if (onDisk === undefined) {
-                throw new Error('data.json cannot be read');
-            }
+        return this.enqueue(() => this.applyToDisk(change));
+    }
 
-            const current = onDisk ?? this.settings;
-            const next = change(current);
+    private withPendingRenames(settings: ContextsPluginSettings): ContextsPluginSettings {
+        return this.pendingRenames.reduce((renamed, { from, to }) => ({
+            ...renamed, savedContexts: renameInContexts(renamed.savedContexts, from, to)
+        }), settings);
+    }
+
+    /** The body of updateSettings(). Call it only from inside the queue. */
+    private async applyToDisk(change: (settings: ContextsPluginSettings) => ContextsPluginSettings | null) {
+        const onDisk = await this.readSettings();
+        if (onDisk === undefined) {
+            throw new Error('data.json cannot be read');
+        }
+
+        // Without a file, what is in memory is the best copy there is.
+        const base = onDisk ?? this.settings;
+        const renames = this.pendingRenames.length;
+        const current = this.withPendingRenames(base);
+        const next = change(current) ?? current;
+
+        try {
             this.settings = current;
+            if (JSON.stringify(next) !== JSON.stringify(onDisk ?? base)) {
+                await this.writeAndVerify(next, renames);
+            } else {
+                this.pendingRenames.splice(0, renames);
+            }
+        } finally {
+            this.refresh();
+        }
+    }
 
+    /** Write `settings`, which already include the first `renames` pending ones. */
+    private async writeAndVerify(settings: ContextsPluginSettings, renames: number) {
+        await this.saveData(settings);
+
+        // saveData() does not reject when writing fails, so check.
+        const written = await this.readSettings();
+        const isWritten = JSON.stringify(written) === JSON.stringify(asSettings(settings));
+        if (isWritten) {
+            this.pendingRenames.splice(0, renames);
+        }
+        if (written) {
+            // If this is not what was written, another device was faster.
+            this.settings = this.withPendingRenames(written);
+        }
+        if (!isWritten) {
+            throw new Error('data.json was not written');
+        }
+    }
+
+    /**
+     * Replace an unreadable data.json with what is in memory, keeping a copy of
+     * the old file. Returns the path of the copy.
+     */
+    startOver(): Promise<string> {
+        return this.enqueue(async () => {
+            const { adapter } = this.app.vault;
+            const path = `${this.manifest.dir ?? ''}/data.json`;
+            const copy = `${this.manifest.dir ?? ''}/data.damaged-${Date.now()}.json`;
+
+            if (await this.readSettings() !== undefined) {
+                this.refresh();
+                throw new Error('data.json is readable again');
+            }
+            await adapter.copy(path, copy);
+            if (!await adapter.exists(copy)) {
+                throw new Error('data.json could not be copied');
+            }
             try {
-                if (next) {
-                    await this.saveData(next);
-
-                    // saveData() does not reject when writing fails, so check.
-                    const written = await this.readSettings();
-                    if (JSON.stringify(written) !== JSON.stringify(asSettings(next))) {
-                        throw new Error('data.json was not written');
-                    }
-                    this.settings = next;
-                }
+                await this.writeAndVerify(this.settings, this.pendingRenames.length);
             } finally {
                 this.refresh();
             }
+            return copy;
         });
     }
 

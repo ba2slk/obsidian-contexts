@@ -1,4 +1,7 @@
-import { App, FileView, TFile, ViewState, WorkspaceLeaf } from 'obsidian';
+import { App, FileView, TFile, ViewState, WorkspaceLeaf, WorkspaceWindow } from 'obsidian';
+
+/** How long a tab may take to load before it counts as not opened. */
+const OPEN_TIMEOUT_MS = 15_000;
 
 /** An open tab: a file, or a view without one, such as the graph. */
 export type Tab = { file: string } | { view: ViewState };
@@ -49,15 +52,49 @@ export function filePaths(tabs: Tab[]): string[] {
     return tabs.flatMap(tab => 'file' in tab ? [tab.file] : []);
 }
 
+/** Whether there is anything left to open for `tab`. */
+export function canOpen(app: App, tab: Tab): boolean {
+    return 'view' in tab || app.vault.getAbstractFileByPath(tab.file) instanceof TFile;
+}
+
 export function captureOpenFiles(app: App): string[] {
     return filePaths(captureTabs(app));
 }
 
+/** Whether `path` is open in a pop-out window. Switching leaves those windows alone. */
+export function isInPopout(app: App, path: string): boolean {
+    let found = false;
+    app.workspace.iterateAllLeaves((leaf) => {
+        if (leaf.getContainer() instanceof WorkspaceWindow && getLeafFilePath(app, leaf) === path) {
+            found = true;
+        }
+    });
+    return found;
+}
+
+/** Wait for `work`, but not forever: another plugin's view may never finish loading. */
+async function settled(work: Promise<void>): Promise<boolean> {
+    let timer = 0;
+    const timeout = new Promise<boolean>(resolve => {
+        timer = window.setTimeout(() => resolve(false), OPEN_TIMEOUT_MS);
+    });
+    try {
+        return await Promise.race([work.then(() => true), timeout]);
+    } finally {
+        window.clearTimeout(timer);
+    }
+}
+
 /**
  * Replace the open tabs with `tabs`. If none can be opened, or opening throws,
- * the previous tabs stay as they were.
+ * the previous tabs stay as they were. `beforeClosing` runs once the new tabs are
+ * open and the previous ones still are, so throwing from it also undoes everything.
  */
-export async function replaceTabs(app: App, tabs: Tab[]): Promise<ReplaceResult> {
+export async function replaceTabs(
+    app: App,
+    tabs: Tab[],
+    beforeClosing: (unopened: string[]) => void
+): Promise<ReplaceResult> {
     const { workspace } = app;
     const unopened: string[] = [];
     const wanted: { path: string | null, target: TFile | ViewState }[] = [];
@@ -116,30 +153,32 @@ export async function replaceTabs(app: App, tabs: Tab[]): Promise<ReplaceResult>
                 newLeaves.push(leaf);
             }
 
-            if (!(target instanceof TFile)) {
-                await leaf.setViewState(target);
-            } else {
-                await leaf.openFile(target);
+            // openFile() resolves even if the file failed to load or has a type
+            // that this device cannot show.
+            const isOpen = target instanceof TFile
+                ? await settled(leaf.openFile(target)) && getLeafFilePath(app, leaf) === target.path
+                : await settled(leaf.setViewState(target));
 
-                // openFile() resolves even if the file failed to load or has a
-                // type that this device cannot show.
-                if (getLeafFilePath(app, leaf) !== target.path) {
-                    if (path !== null) {
-                        unopened.push(path);
-                    }
-                    if (isReused) {
-                        await leaf.setViewState({ type: 'empty' });
-                        reusedLeaf = null;
-                    } else {
-                        newLeaves.pop();
-                        leaf.detach();
-                    }
-                    continue;
+            if (!isOpen) {
+                if (path !== null) {
+                    unopened.push(path);
                 }
+                if (isReused) {
+                    await leaf.setViewState({ type: 'empty' });
+                    reusedLeaf = null;
+                } else {
+                    newLeaves.pop();
+                    leaf.detach();
+                }
+                continue;
             }
 
             last = leaf;
             opened++;
+        }
+
+        if (opened > 0) {
+            beforeClosing(unopened);
         }
     } catch (error) {
         await rollBack();

@@ -19,7 +19,10 @@ function makeStore(initial: SavedContext[] = [], active: string | null = null, u
     };
 
     return {
-        store: new ContextStore(persistence, activePointer, path => !missing.has(path)),
+        store: new ContextStore(persistence, activePointer, {
+            exists: path => !missing.has(path),
+            isInPopout: () => false
+        }),
         contexts: () => contexts,
         missing,
         pointer: () => pointer?.name ?? null,
@@ -198,6 +201,13 @@ describe('ContextStore.getStatus', () => {
         expect(load().store.getStatus(['a', 'x'])).toBe('changed');
         expect(load().store.getStatus(['x'])).toBe('unrelated');
         expect(makeStore([{ name: 'A', items: ['a'] }]).store.getStatus(['a'])).toBe('none');
+    });
+
+    it('takes other tabs as unrelated if every file of the context is missing', () => {
+        const h = makeStore([{ name: 'A', items: ['a'] }], 'A');
+        h.missing.add('a');
+
+        expect(h.store.getStatus(['x'])).toBe('unrelated');
     });
 
     it('takes mostly replaced tabs as unrelated, but not mostly closed ones', () => {

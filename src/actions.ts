@@ -2,7 +2,9 @@ import { Notice } from 'obsidian';
 import type ContextsPlugin from './main';
 import { ActiveState } from './context-store';
 import { SavedContext } from './types';
-import { captureOpenFiles, captureTabs, describeUnopened, filePaths, replaceTabs, Tab } from './workspace-io';
+import {
+    canOpen, captureOpenFiles, captureTabs, describeUnopened, filePaths, replaceTabs, Tab
+} from './workspace-io';
 import { ConfirmOverwriteModal } from './modals/confirm-overwrite-modal';
 import { SaveContextModal } from './modals/save-context-modal';
 
@@ -10,9 +12,14 @@ import { SaveContextModal } from './modals/save-context-modal';
 export interface TabSnapshot {
     tabs: Tab[];
     active: ActiveState | null;
+    /** Whether these tabs were in no saved list, so that this is the only copy. */
+    unsaved: boolean;
 }
 
+export const UNREADABLE = 'The file with your saved contexts cannot be read. See the settings of Contexts.';
 const BUSY = 'Contexts is still working. Try again in a moment.';
+/** An operation this old is not a double-click, so ignoring a command needs a message. */
+const BUSY_NOTICE_AFTER_MS = 1000;
 
 /**
  * Run `work` unless another operation is running. Overlapping operations would
@@ -21,16 +28,20 @@ const BUSY = 'Contexts is still working. Try again in a moment.';
  */
 async function exclusively(plugin: ContextsPlugin, failure: string, work: () => Promise<boolean>): Promise<boolean> {
     if (plugin.operation) {
+        if (Date.now() - plugin.operationStartedAt > BUSY_NOTICE_AFTER_MS) {
+            new Notice(BUSY);
+        }
         return false;
     }
 
     // Deferred, so that the lock is taken before any work happens.
     const operation = Promise.resolve().then(work).catch(error => {
         console.error('Contexts:', failure, error);
-        new Notice(failure);
+        new Notice(plugin.isDataUnreadable ? `${failure} ${UNREADABLE}` : failure);
         return false;
     });
     plugin.operation = operation;
+    plugin.operationStartedAt = Date.now();
 
     try {
         return await operation;
@@ -63,21 +74,29 @@ export async function switchToContext(plugin: ContextsPlugin, target: SavedConte
         }
 
         // Taken after auto-save, so that it matches the list just written.
-        const snapshot = { tabs, active: store.getActiveState() };
-        const { opened, unopened } = await replaceTabs(plugin.app, target.items.map(file => ({ file })));
+        const snapshot = takeSnapshot(plugin, tabs);
+        const { opened, unopened } = await replaceTabs(
+            plugin.app,
+            target.items.map(file => ({ file })),
+            missing => {
+                // A reload that closes nothing must not replace a more useful snapshot.
+                const isClosed = (tab: Tab) =>
+                    'view' in tab || missing.includes(tab.file) || !target.items.includes(tab.file);
+                const isUseful = !isReload || tabs.some(isClosed);
+
+                // Nor may tabs that a saved context can bring back replace the only copy of others.
+                const older = plugin.getSnapshot();
+                const keepsOlder = !snapshot.unsaved && older?.unsaved && older.tabs.some(tab => canOpen(plugin.app, tab));
+
+                remember(plugin, isUseful && !keepsOlder ? snapshot : null, () => {
+                    store.setActive(target.name, target.items, missing);
+                });
+            }
+        );
 
         if (opened === 0) {
             new Notice(`None of the files in "${target.name}" could be opened.`);
             return false;
-        }
-
-        store.setActive(target.name, target.items, unopened);
-
-        // A reload that closes nothing must not replace an older, more useful snapshot.
-        const isClosed = (tab: Tab) =>
-            'view' in tab || unopened.includes(tab.file) || !target.items.includes(tab.file);
-        if (!isReload || tabs.some(isClosed)) {
-            keepSnapshot(plugin, snapshot);
         }
 
         new Notice(unopened.length > 0
@@ -112,21 +131,20 @@ export async function restorePreviousTabs(plugin: ContextsPlugin): Promise<void>
             return false;
         }
 
-        const snapshot = { tabs, active: store.getActiveState() };
-        const { opened, unopened } = await replaceTabs(plugin.app, previous.tabs);
+        const snapshot = takeSnapshot(plugin, tabs);
+        const { opened, unopened } = await replaceTabs(plugin.app, previous.tabs, missing => {
+            // Without its context, the next auto-save would write these tabs to the wrong one.
+            const { active } = previous;
+            remember(plugin, snapshot, () => store.setActiveState(active && {
+                ...active,
+                unopened: active.loaded.filter(path => active.unopened.includes(path) || missing.includes(path))
+            }));
+        });
 
         if (opened === 0) {
             new Notice('None of the previous tabs could be opened.');
             return false;
         }
-
-        // Without its context, the next auto-save would write these tabs to the wrong one.
-        const { active } = previous;
-        store.setActiveState(active && {
-            ...active,
-            unopened: active.loaded.filter(path => active.unopened.includes(path) || unopened.includes(path))
-        });
-        keepSnapshot(plugin, snapshot);
 
         new Notice(unopened.length > 0
             ? `Restored previous tabs — ${describeUnopened(unopened.length)}.`
@@ -185,7 +203,7 @@ export async function updateCurrentContext(plugin: ContextsPlugin): Promise<void
 export function overwriteReason(plugin: ContextsPlugin, name: string, open: string[]): string | null {
     // Checked apart from the status: even unchanged tabs would overwrite a newer list.
     if (plugin.store.wouldOverwriteEdit(open)) {
-        return `"${name}" was changed elsewhere since you opened it here.`;
+        return `"${name}" has a newer saved list than the one you opened here.`;
     }
     return plugin.store.getStatus(open) === 'unrelated'
         ? `Most of the files you opened with "${name}" are no longer open.`
@@ -244,6 +262,11 @@ export async function saveContextAs(
         let askAgain = false;
         await exclusively(plugin, `Could not save "${name}".`, async () => {
             const items = getItems();
+            if (items.length === 0) {
+                // The last file was closed or deleted while the question was open.
+                new Notice('No open files to save.');
+                return false;
+            }
             const result = await plugin.store.save(name, items, existing?.items ?? null);
 
             // The context was created, edited or deleted elsewhere in the meantime.
@@ -280,10 +303,29 @@ export async function deleteContext(plugin: ContextsPlugin, name: string): Promi
     });
 }
 
-/** An empty window is not worth restoring, so it does not replace an older snapshot. */
-function keepSnapshot(plugin: ContextsPlugin, snapshot: TabSnapshot): void {
-    if (snapshot.tabs.length > 0) {
-        plugin.setSnapshot(snapshot);
+function takeSnapshot(plugin: ContextsPlugin, tabs: Tab[]): TabSnapshot {
+    return {
+        tabs,
+        active: plugin.store.getActiveState(),
+        unsaved: !plugin.store.isSaved(filePaths(tabs)) || tabs.some(tab => 'view' in tab)
+    };
+}
+
+/**
+ * Store the snapshot, if any, and then the active context. Both must be stored
+ * before the old tabs are closed. If either fails, neither changes.
+ */
+function remember(plugin: ContextsPlugin, snapshot: TabSnapshot | null, setActive: () => void): void {
+    const older = plugin.getSnapshot();
+    try {
+        // An empty window is not worth restoring, so it does not replace an older snapshot.
+        if (snapshot && snapshot.tabs.length > 0) {
+            plugin.setSnapshot(snapshot);
+        }
+        setActive();
+    } catch (error) {
+        plugin.setSnapshot(older);
+        throw error;
     }
 }
 
@@ -316,12 +358,13 @@ async function autoSave(plugin: ContextsPlugin, open: string[]): Promise<boolean
             status = 'conflict';
         } catch (error) {
             console.error('Contexts: auto-save failed', error);
-            new Notice(`Could not auto-save "${active.name}". Your tabs were left as they were.`);
+            const failure = `Could not auto-save "${active.name}". Your tabs were left as they were.`;
+            new Notice(plugin.isDataUnreadable ? `${failure} ${UNREADABLE}` : failure);
             return false;
         }
     }
 
-    const reason = status === 'conflict' ? 'it was changed elsewhere' : 'most of its files were no longer open';
+    const reason = status === 'conflict' ? 'its saved list has changed since you opened it' : 'most of its files were no longer open';
     new Notice(`Did not auto-save "${active.name}" because ${reason}. Use "Restore previous tabs" to go back.`);
     return true;
 }

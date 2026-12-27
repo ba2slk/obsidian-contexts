@@ -14,7 +14,7 @@ Contexts supports **all file types** including **PDFs, Canvases, Images, and Mar
 - **Save & Overwrite:** Easily save your current layout. Includes protection against accidental overwrites.
 - **Quick Update:** Re-save the context you are already in with `Contexts: Update current context` — no naming, and no dialog unless the update looks risky.
 - **Auto-Save on Switch:** Optionally save the outgoing context before switching away, so you return to where you left off. It skips saving, and tells you, if most of the context's files were replaced by others or the context was changed elsewhere. Off by default; enable it in settings.
-- **Undo a Switch:** `Contexts: Restore previous tabs` brings back the tabs your last switch replaced, even if they were never saved.
+- **Undo a Switch:** `Contexts: Restore previous tabs` brings back the tabs your last switch replaced, even if they were never saved. Unsaved tabs are kept until you restore them or replace other unsaved tabs.
 - **Per-Context Hotkeys:** Every saved context gets its own `Switch to "…"` command, so you can bind a key to the contexts you use most.
 - **Management UI:**
     - View and delete saved contexts.

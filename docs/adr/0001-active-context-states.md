@@ -79,7 +79,8 @@ flowchart TD
 | `Update current context` | Ask for confirmation in Conflict or Unrelated, and whenever the saved list changed elsewhere, even if Clean | It can overwrite the wrong thing just as auto-save can |
 | `Restore previous tabs` | Restore the tabs, including views without a file, and the context state together. Swap the snapshot so that running it again goes back | Restoring only the tabs would make the next auto-save overwrite the wrong context |
 | Switching to the active context | Always reload it, without auto-saving first | It picks up edits from other devices, and the tabs can be restored |
-| Snapshot | One per device. A reload that closes nothing does not replace it | Pressing a hotkey twice must not lose the earlier tabs |
+| Snapshot | One per device. Tabs that a saved context can bring back do not replace unsaved ones, and neither does a reload that closes nothing | It may be the only copy of those tabs. Later switches must not lose it |
+| Files in pop-out windows | Leave the windows alone, and keep their files in the context | They are still open, just not in the main window |
 | Files that are missing or cannot be shown | Keep them in the context when saving | They may not have synced yet, may come back, or may need a plugin that this device lacks. Only closing a tab removes a file |
 | Overwriting from the save dialog | Give the same warnings as `Update current context` if the name is the active context | It is the same risk |
 | Confirmation dialogs | Check again when confirmed, and ask again if the saved list has changed | The user agreed to replace what they were shown |
@@ -89,9 +90,11 @@ flowchart TD
 
 ### Reading and writing
 
-- **Every write starts from the file on disk.** `data.json` is read again, the one change is applied to it, and the result is read back. Memory may be older than the file, and Obsidian does not report a failed write.
-- **A file that cannot be read is never written.** It is probably half-synced. The lists in memory stay in use, and saving fails with a notice until the file is readable.
-- **Only one operation runs at a time.** This covers switching, restoring, updating, saving and deleting. Renames and deletions of files that arrive meanwhile are applied afterwards.
+- **Every write starts from the file on disk.** If there is none, it starts from memory. `data.json` is read again, the one change is applied to it, and the result is read back. Memory may be older than the file, and Obsidian does not report a failed write.
+- **A file that cannot be read is never written.** It is probably half-synced. The lists in memory stay in use, and saving fails with a notice until the file is readable. If it stays damaged, the settings offer to replace it with the lists in memory and keep a copy.
+- **Only one operation runs at a time.** This covers switching, restoring, updating, saving and deleting. Renames and deletions of files that arrive meanwhile are applied afterwards. A file that takes more than 15 seconds to open counts as not opened, so that nothing waits forever.
+- **A rename stays pending until it is written.** Each later read or write applies it.
+- **The snapshot and the active context are stored before the old tabs are closed.** Obsidian does not report a full local storage, so both are read back. If that fails, the switch is undone.
 
 ## Alternatives considered
 
@@ -105,6 +108,7 @@ flowchart TD
 - Some switches skip saving, so users must notice the message and restore the tabs if they wanted to keep them. This affects anyone who routinely replaces every tab in a context.
 - Each device stores more state, and file renames must be tracked.
 - Edits made to the same context on two devices are not merged. Edits to different contexts both survive, unless a sync tool replaces the whole file.
+- With auto-save on, following a link in a context of one file replaces that file, so the context is not saved on leaving.
 - A file deleted on purpose stays in its contexts until the user saves over them with `Save current context`.
 
 ## Out of scope

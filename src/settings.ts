@@ -21,9 +21,34 @@ export class ContextsSettingTab extends PluginSettingTab {
         }
     }
 
+    private async replaceFile() {
+        try {
+            const copy = await this.plugin.startOver();
+            new Notice(`Saving works again. The old file is now ${copy}.`);
+        } catch (error) {
+            console.error('Contexts: could not replace data.json', error);
+            if (this.plugin.isDataUnreadable) {
+                new Notice('Could not replace the file.');
+            }
+        }
+        this.display();
+    }
+
     display(): void {
         const {containerEl} = this;
         containerEl.empty();
+
+        if (this.plugin.isDataUnreadable) {
+            const count = this.plugin.settings.savedContexts.length;
+            new Setting(containerEl)
+                .setName('Your saved contexts cannot be read')
+                .setDesc('Nothing is saved until this is solved. If the file is still syncing, wait and open this page again. '
+                    + `Otherwise you can replace it with the ${count} contexts in memory. A copy of the old file is kept.`)
+                .addButton(button => button
+                    .setButtonText('Replace file')
+                    .setWarning()
+                    .onClick(() => void this.replaceFile()));
+        }
 
         new Setting(containerEl)
             .setName('Show ribbon icon')

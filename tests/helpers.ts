@@ -1,6 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { FileView, TFile, TFolder, Modal, Notice } from 'obsidian';
-import { FakeEl } from './stubs/obsidian';
+import { FakeEl, WorkspaceWindow } from './stubs/obsidian';
+
+(globalThis as any).window ??= globalThis;
 import ContextsPlugin from '../src/main';
 
 const StubModal = Modal as any;
@@ -40,10 +42,12 @@ export function makeWorkspace(files: string[], tabs: string[]) {
     files.forEach(addFile);
     const storage = new Map<string, any>();
     let leaves: any[] = [];
+    const popoutLeaves: any[] = [];
     let created = 0;
     let active: any = null;
     let failing: string | null = null;
     let throwing: string | null = null;
+    let hanging: string | null = null;
     let focusNewTabs = true;
     const listeners: Record<string, (...args: any[]) => void> = {};
 
@@ -62,6 +66,7 @@ export function makeWorkspace(files: string[], tabs: string[]) {
             getViewState: () => ({ type: 'markdown', state: { file: path } }),
             openFile: async (file: any) => {
                 await Promise.resolve();
+                if (file.path === hanging) await new Promise(() => undefined);
                 if (file.path === throwing) throw new Error(`cannot open ${file.path}`);
                 leaf.view = show(file.path === failing ? null : file);
             },
@@ -69,6 +74,7 @@ export function makeWorkspace(files: string[], tabs: string[]) {
                 leaf.view = { getViewType: () => state.type };
                 leaf.getViewState = () => state;
             },
+            getContainer: () => null,
             detach: () => { leaves = leaves.filter(other => other !== leaf); }
         };
         leaves.push(leaf);
@@ -85,6 +91,8 @@ export function makeWorkspace(files: string[], tabs: string[]) {
                 on: (event: string, listener: (...args: any[]) => void) => { listeners[event] = listener; }
             },
             workspace: {
+                on: (event: string, listener: (...args: any[]) => void) => { listeners[event] = listener; },
+                iterateAllLeaves: (visit: (leaf: any) => void) => [...leaves, ...popoutLeaves].forEach(leaf => { visit(leaf); }),
                 iterateRootLeaves: (visit: (leaf: any) => void) => [...leaves].forEach(leaf => { visit(leaf); }),
                 // Like Obsidian, reuse the active tab if it is empty.
                 getLeaf: () => {
@@ -128,7 +136,18 @@ export function makeWorkspace(files: string[], tabs: string[]) {
             listeners.rename(vault.get(to), from);
         },
         closeTabs: () => { leaves = []; active = null; },
-        openTab: (path: string) => { active = addLeaf(path); },
+        openTab: (path: string) => {
+            active = addLeaf(path);
+            listeners['file-open']?.(vault.get(path));
+        },
+        closeTab: (path: string) => { leaves = leaves.filter(leaf => leaf.view.file?.path !== path); },
+        moveToPopout: (path: string) => {
+            const leaf = leaves.find(other => other.view.file?.path === path);
+            leaves = leaves.filter(other => other !== leaf);
+            leaf.getContainer = () => new WorkspaceWindow();
+            popoutLeaves.push(leaf);
+        },
+        hangOnOpen: (path: string) => { hanging = path; },
         addEmptyTab: () => { active = addLeaf(null); },
         /** Fail as the app does: the tab opens, but shows no file. */
         failToOpen: (path: string) => { failing = path; },
@@ -142,6 +161,7 @@ export function makeWorkspace(files: string[], tabs: string[]) {
 /** The real plugin, loaded with an in-memory data.json that tests can edit. */
 export async function loadPlugin(app: any, data: any = null) {
     const plugin: any = new (ContextsPlugin as any)(app);
+    plugin.manifest = { dir: 'plugins/contexts' };
     const disk = { data };
     plugin.loadData = async () => structuredClone(disk.data);
     plugin.saveData = async (next: any) => { disk.data = structuredClone(next); };

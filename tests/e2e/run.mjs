@@ -2,7 +2,7 @@
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 const TIMEOUT_MS = 180_000;
@@ -37,11 +37,12 @@ const state = JSON.parse(evaluate(`JSON.stringify({
     path: app.vault.adapter.basePath,
     dir: app.plugins.plugins.contexts?.manifest.dir ?? null,
     synced: !!app.internalPlugins.plugins.sync?.instance?.vaultId,
-    leftover: !!app.vault.getAbstractFileByPath('_e2e')
+    configDir: app.vault.configDir,
+    leftover: require('fs').readdirSync(app.vault.adapter.basePath).some(name => name.toLowerCase() === '_e2e')
 })`));
 
 // Never run in a vault other than the one that was named.
-if (!state.path.split(/[\\/]/).includes(vault)) stop(`Obsidian answered from another vault: ${state.path}`);
+if (basename(state.path) !== vault) stop(`Obsidian answered from another vault: ${state.path}`);
 if (!state.dir) stop('The Contexts plugin is not enabled in this vault.');
 if (state.synced) stop('This vault is connected to Obsidian Sync, so the test files would reach other devices.');
 if (state.leftover) stop('The vault already has an "_e2e" folder. Check what is in it, then remove it.');
@@ -52,8 +53,8 @@ if (!readFileSync(join(pluginDir, 'main.js')).equals(readFileSync(join(root, 'ma
 }
 
 const backup = mkdtempSync(join(tmpdir(), 'contexts-e2e-'));
-for (const path of [join(pluginDir, 'data.json'), join(state.path, '.obsidian/workspace.json')]) {
-    if (existsSync(path)) copyFileSync(path, join(backup, path.split(/[\\/]/).pop()));
+for (const path of [join(pluginDir, 'data.json'), join(state.path, state.configDir, 'workspace.json')]) {
+    if (existsSync(path)) copyFileSync(path, join(backup, basename(path)));
 }
 console.log(`Running in ${state.path}. Leave its window alone for about a minute.\nBackup: ${backup}\n`);
 

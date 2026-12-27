@@ -28,7 +28,9 @@ They drive a running Obsidian through its [command line interface](https://obsid
 
 Tabs and dialogs open and close by themselves for about a minute. Leave the window alone until the results appear.
 
-The run stops before changing anything if the vault is connected to Obsidian Sync, has another build of the plugin, or already has an `_e2e` folder. Otherwise it works in `_e2e`, then deletes that folder and puts back the saved contexts, the active context and the open tabs. A copy of `data.json` and `workspace.json` is kept in the temporary folder printed at the start.
+The run stops before changing anything if the vault is connected to Obsidian Sync, has another build of the plugin, or already has an `_e2e` folder. Otherwise it works in `_e2e`, then deletes that folder and puts back the saved contexts, the active context and the open tabs. A copy of `data.json` and `workspace.json` is kept in the temporary folder printed at the start. If the app closes during the run, copy `data.json` back from there.
+
+Only Obsidian Sync is detected. Do not use a vault that another tool, such as Syncthing or iCloud, copies to other devices.
 
 If `obsidian` is not on your `PATH`, set `OBSIDIAN_CLI` to its location.
 
@@ -48,6 +50,5 @@ The scenarios do not cover these:
 
 - Mobile, where the line above the editor is the only sign of the active context
 - Obsidian Sync or another sync tool between two devices. The scenarios only edit files from outside.
-- Pop-out windows
 - How notices, dialogs and the status bar look
 - Restarting the app. The scenarios only reload the plugin.

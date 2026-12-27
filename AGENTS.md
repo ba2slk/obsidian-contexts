@@ -33,7 +33,7 @@ Mistakes here lose users' saved contexts, often on every synced device.
 
 - **Synced or per-device:** `data.json` syncs between devices. State about this device, such as the active context, belongs in `app.saveLocalStorage`.
 - **Writing `data.json`:** always go through `updateSettings`, which applies one change to the latest file. Never write settings from memory, which may be older than what another device synced.
-- **Silent failures:** `openFile()` and `saveData()` resolve even if they failed, and `loadData()` returns `undefined` for an unreadable file. Check the outcome.
+- **Silent failures:** `openFile()` and `saveData()` resolve even if they failed, `loadData()` returns `undefined` for an unreadable file, and `saveLocalStorage()` ignores a full storage. Check the outcome.
 - **Reused tabs:** `getLeaf('tab')` returns the active tab if it is empty, instead of a new one.
 - **Deferred tabs:** after a restart, tabs that have not been shown are not `FileView`s. Read open files through `captureOpenFiles`.
 - **Missing files:** a file that does not exist may simply not have synced yet. Do not drop it from a context without the user asking.

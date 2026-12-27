@@ -23,6 +23,7 @@ export class FakeEl {
     createSpan(options?: { text?: string }) { return this.createEl('span', options); }
     visible = true;
     classes = new Set<string>();
+    setAttribute() {}
     get textContent(): string { return this.text + this.children.map(child => child.textContent).join(''); }
     addClass(...names: string[]) { names.forEach(name => this.classes.add(name)); }
     removeClass(name: string) { this.classes.delete(name); }
@@ -127,6 +128,7 @@ export class PluginSettingTab {
 }
 export class TFile { path = ''; name = ''; }
 export class TFolder { path = ''; name = ''; parent: TFolder | null = null; children: (TFile | TFolder)[] = []; }
+export class WorkspaceWindow {}
 export class FileView { file: TFile | null = null; getViewType() { return 'markdown'; } }
 
 export const Platform = { isMobile: false };

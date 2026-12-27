@@ -39,8 +39,8 @@ window.contextsE2E = { done: false, results: [] };
     const modal = () => [...document.querySelectorAll('.modal')].pop();
     /** What the badge says, or null outside any context. */
     const statusBar = () => {
-        const text = plugin().statusBarEl?.textContent;
-        return text === 'No context' ? null : text;
+        const el = plugin().statusBarEl;
+        return el?.classList.contains('contexts-is-active') ? el.textContent : null;
     };
 
     /** Notices shown since the last command. */
@@ -127,6 +127,8 @@ window.contextsE2E = { done: false, results: [] };
         return false;
     };
 
+    const oldCopies = fs.readdirSync(dataFile.slice(0, -'/data.json'.length));
+
     const TWO = { A: ['a.md', 'b.md'], B: ['c.md'] };
 
     // Each scenario returns [actual, expected]. They run in order, and some
@@ -139,7 +141,7 @@ window.contextsE2E = { done: false, results: [] };
             await command('save-context');
             typeName('작업 "1"/x', { enter: true });
             await sleep(400);
-            return [[saved('작업 "1"/x'), statusBar(), !!modal()], [['a.md', 'b.md'], 'Context: 작업 "1"/x', false]];
+            return [[saved('작업 "1"/x'), statusBar(), !!modal()], [['a.md', 'b.md'], '작업 "1"/x', false]];
         },
         'The command of a context with an odd name works': async () => {
             await openOnly('c.md');
@@ -174,7 +176,7 @@ window.contextsE2E = { done: false, results: [] };
             await openOnly('x.md');
             await command('switch-context');
             await click('Switch', 'A');
-            return [[tabs(), !!modal(), statusBar()], [['a.md', 'b.md'], false, 'Context: A']];
+            return [[tabs(), !!modal(), statusBar()], [['a.md', 'b.md'], false, 'A']];
         },
         'Switching to the active context reloads it': async () => {
             await openOnly('a.md');
@@ -186,7 +188,7 @@ window.contextsE2E = { done: false, results: [] };
             await command('switch-to:A');
             ['B', 'C', 'B'].forEach(name => app.commands.executeCommandById(`contexts:switch-to:${name}`));
             await sleep(900);
-            return [[tabs(), statusBar(), saved('A')], [['c.md'], 'Context: B', ['a.md', 'b.md']]];
+            return [[tabs(), statusBar(), saved('A')], [['c.md'], 'B', ['a.md', 'b.md']]];
         },
         'No file is lost when the active tab is empty': async () => {
             await reset(TWO, { autoSave: true });
@@ -249,7 +251,7 @@ window.contextsE2E = { done: false, results: [] };
         },
         'Those tabs can be restored with their context': async () => {
             await command('restore-previous-tabs');
-            return [[tabs(), statusBar()], [['x.md'], 'Context: A']];
+            return [[tabs(), statusBar()], [['x.md'], 'A']];
         },
         'Mostly replaced tabs are not auto-saved': async () => {
             await reset({ A: ['a.md', 'b.md', 'c.md'], B: ['c.md'] }, { autoSave: true });
@@ -281,7 +283,7 @@ window.contextsE2E = { done: false, results: [] };
         },
         'Restoring again goes back to the context': async () => {
             await command('restore-previous-tabs');
-            return [[tabs(), statusBar()], [['a.md', 'b.md'], 'Context: A']];
+            return [[tabs(), statusBar()], [['a.md', 'b.md'], 'A']];
         },
         'Leave keeps the tabs and saves nothing': async () => {
             await reset(TWO, { autoSave: true });
@@ -370,7 +372,53 @@ window.contextsE2E = { done: false, results: [] };
             return [[without, saved('A')], [['a.md'], ['a.md', 'b.md', 'x.md']]];
         },
 
+        'A file moved to a pop-out window stays in the context': async () => {
+            await reset(TWO, { autoSave: true });
+            await command('switch-to:A');
+            const moved = leaves().find(leaf => leaf.getViewState().state?.file === inFolder('b.md'));
+            workspace.moveLeafToPopout(moved);
+            await sleep(1000);
+            workspace.setActiveLeaf(leaves()[0], { focus: true });
+            await open('x.md');
+            await command('switch-to:B');
+            const result = [saved('A'), tabs(), moved.getViewState().state?.file === inFolder('b.md')];
+            moved.detach();
+            await sleep(300);
+            return [result, [['a.md', 'b.md', 'x.md'], ['c.md'], true]];
+        },
+        'A file renamed twice in a row is followed': async () => {
+            await reset(TWO);
+            await vault.rename(file('a.md'), inFolder('t.md'));
+            await vault.rename(file('t.md'), inFolder('a3.md'));
+            await sleep(500);
+            const list = saved('A');
+            await vault.rename(file('a3.md'), inFolder('a.md'));
+            await sleep(400);
+            return [[list, saved('A')], [['a3.md', 'b.md'], ['a.md', 'b.md']]];
+        },
+
         // Failures
+        'A damaged data.json can be replaced from the settings': async () => {
+            await reset(TWO);
+            await sleep(700);
+            fs.writeFileSync(dataFile, '{ "savedContexts": [');
+            await sleep(900);
+            app.setting.open();
+            app.setting.openTabById('contexts');
+            await sleep(400);
+            const button = () => [...app.setting.activeTab.containerEl.querySelectorAll('button')]
+                .find(el => el.textContent === 'Replace file');
+            const offered = !!button();
+            button()?.click();
+            await sleep(600);
+            const gone = !button();
+            app.setting.close();
+            const pluginFolder = dataFile.slice(0, -'/data.json'.length);
+            const copies = fs.readdirSync(pluginFolder).filter(name => name.startsWith('data.damaged-') && !oldCopies.includes(name));
+            const contents = copies.map(name => fs.readFileSync(`${pluginFolder}/${name}`, 'utf8'));
+            copies.forEach(name => fs.rmSync(`${pluginFolder}/${name}`));
+            return [[offered, gone, contents, saved('A')], [true, true, ['{ "savedContexts": ['], ['a.md', 'b.md']]];
+        },
         'A half-written data.json is not overwritten': async () => {
             await reset(TWO);
             await command('switch-to:A');
@@ -465,7 +513,7 @@ window.contextsE2E = { done: false, results: [] };
             await plugins.disablePlugin('contexts');
             await plugins.enablePlugin('contexts');
             await sleep(400);
-            return [statusBar(), 'Context: A'];
+            return [statusBar(), 'A'];
         },
         'Update still needs no name after a reload': async () => {
             await open('x.md');
@@ -482,8 +530,10 @@ window.contextsE2E = { done: false, results: [] };
     const startedAt = Date.now();
     observer.observe(document.body, { childList: true, subtree: true });
 
+    let isFolderOurs = false;
     try {
         await vault.createFolder(FOLDER);
+        isFolderOurs = true;
         await vault.createFolder(inFolder('dir'));
         for (const name of ['a.md', 'b.md', 'c.md', 'x.md', 'dir/d.md']) {
             await vault.create(inFolder(name), `# ${name}`);
@@ -512,13 +562,13 @@ window.contextsE2E = { done: false, results: [] };
             DEVICE_KEYS.forEach((key, i) => app.saveLocalStorage(key, backup.device[i]));
             await workspace.changeLayout(backup.layout);
             // Not adapter.rmdir(), which has been seen to never finish here.
-            fs.rmSync(folderOnDisk, { recursive: true, force: true });
+            if (isFolderOurs) fs.rmSync(folderOnDisk, { recursive: true, force: true });
             await plugins.enablePlugin('contexts');
             await sleep(500);
 
             report.restored = (backup.data === null || fs.readFileSync(dataFile, 'utf8') === backup.data)
                 && same(DEVICE_KEYS.map(key => app.loadLocalStorage(key)), backup.device)
-                && !fs.existsSync(folderOnDisk);
+                && !(isFolderOurs && fs.existsSync(folderOnDisk));
         } catch (error) {
             report.restored = false;
             report.restoreError = String(error);
