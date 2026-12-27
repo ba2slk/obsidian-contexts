@@ -165,7 +165,7 @@ export function leaveCurrentContext(plugin: ContextsPlugin): void {
     }
 
     plugin.store.setActiveState(null);
-    new Notice(`Left "${active.name}". Your tabs stay open.`);
+    new Notice(`Left "${active.name}". Roaming freely, tabs still open.`);
 }
 
 export async function updateCurrentContext(plugin: ContextsPlugin): Promise<void> {

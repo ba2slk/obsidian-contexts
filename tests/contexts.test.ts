@@ -571,7 +571,7 @@ describe('checking the active context before saving', () => {
         await h.run('switch-to:B');
 
         expect(h.saved('A')).toEqual(['a.md', 'b.md']);
-        expect(notices()).toContain('Left "A". Your tabs stay open.');
+        expect(notices()).toContain('Left "A". Roaming freely, tabs still open.');
     });
 
     it('shows whether the user is in a context, and which one', async () => {
@@ -587,13 +587,13 @@ describe('checking the active context before saving', () => {
         expect(shown()).toEqual(['B', true, true]);
 
         await h.run('leave-current-context');
-        expect(shown()).toEqual(['No context', false, false]);
+        expect(shown()).toEqual(['Roaming', false, false]);
 
         await h.run('restore-previous-tabs');
         expect(shown()).toEqual(['A', true, true]);
 
         await h.plugin.deleteContext({ name: 'A', items: [] });
-        expect(shown()).toEqual(['No context', false, false]);
+        expect(shown()).toEqual(['Roaming', false, false]);
         expect(bar.visible).toBe(true);
     });
 

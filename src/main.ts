@@ -217,12 +217,12 @@ export default class ContextsPlugin extends Plugin {
         // Someone who has never saved a context does not need to know they are not in one.
         this.statusBarEl.toggle(name !== null || this.store.list().length > 0);
 
-        const text = name ?? 'No context';
+        const text = name ?? 'Roaming';
         if (this.statusBarEl.textContent !== text) {
             // A new element, so that its animation plays on every change.
             this.statusBarEl.empty();
             this.statusBarEl.createSpan({ text, cls: 'contexts-badge' });
-            this.statusBarEl.setAttribute('aria-label', name === null ? 'Not in a context' : 'Current context');
+            this.statusBarEl.setAttribute('aria-label', name === null ? 'Not in a context. Click to enter one.' : 'Current context. Click to switch.');
         }
         this.statusBarEl.toggleClass('contexts-is-active', name !== null);
     }

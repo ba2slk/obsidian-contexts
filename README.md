@@ -43,7 +43,7 @@ Files that are missing or could not be opened on this device, for example becaus
 
 If you have not saved or switched to a context yet, this opens the normal save dialog instead.
 
-While you are in a context, a colored line appears above the editor, and on desktop the status bar shows the name of the context. Outside any context the line disappears and the status bar says `No context`. Click it to switch. You can turn the line off in settings. To keep your tabs but work outside any context, run `Contexts: Leave current context`.
+While you are in a context, a colored line appears above the editor, and on desktop the status bar shows the name of the context. Outside any context the line disappears and the status bar says `Roaming`. Click it to switch. You can turn the line off in settings. To keep your tabs but work outside any context, run `Contexts: Leave current context`.
 
 To have this happen automatically when you switch away from a context, enable **Auto-save on switch** in **Settings** > **Contexts**.
 
