@@ -216,7 +216,7 @@ export default class ContextsPlugin extends Plugin {
             // A new element, so that its animation plays on every change.
             this.badgeEl.empty();
             this.badgeEl.createSpan({ text, cls: 'contexts-badge' });
-            this.badgeEl.setAttribute('aria-label', name === null ? 'Not in a context. Click to enter one.' : 'Current context. Click to switch.');
+            this.badgeEl.setAttribute('aria-label', name === null ? 'Not in a context. Click to enter one.' : 'Current context. Click to switch or leave.');
         }
         this.badgeEl.toggleClass('contexts-is-active', name !== null);
     }

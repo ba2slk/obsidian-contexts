@@ -1,6 +1,6 @@
 import { App, Modal, Setting } from 'obsidian';
 import type ContextsPlugin from '../main';
-import { switchToContext } from '../actions';
+import { leaveCurrentContext, switchToContext } from '../actions';
 
 export class SwitchContextModal extends Modal {
     plugin: ContextsPlugin;
@@ -22,11 +22,23 @@ export class SwitchContextModal extends Modal {
         this.plugin.store.list().forEach(context => {
             const summary = `${context.items.length} items`;
 
-            new Setting(contentEl)
+            const isCurrent = context.name === activeName;
+            const row = new Setting(contentEl)
                 .setName(context.name)
-                .setDesc(context.name === activeName ? `${summary} · current` : summary)
+                .setDesc(isCurrent ? `${summary} · current` : summary);
+
+            if (isCurrent) {
+                row.addButton(button => button
+                    .setButtonText('Leave')
+                    .onClick(() => {
+                        leaveCurrentContext(this.plugin);
+                        this.close();
+                    }));
+            }
+
+            row
                 .addButton(button => button
-                    .setButtonText('Switch')
+                    .setButtonText(isCurrent ? 'Reload' : 'Switch')
                     .setCta()
                     .onClick(() => {
                         void (async () => {

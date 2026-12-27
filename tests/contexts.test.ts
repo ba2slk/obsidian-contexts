@@ -615,6 +615,28 @@ describe('checking the active context before saving', () => {
         expect(lastModal()).toBeInstanceOf(SwitchContextModal);
     });
 
+    it('can leave or reload the current context from the switch dialog', async () => {
+        const h = await setup();
+        h.workspace.openTab('x.md');
+        h.plugin.badgeEl.trigger('click');
+        await press('Reload', 'A');
+        expect(h.workspace.openPaths()).toEqual(['a.md', 'b.md']);
+
+        h.plugin.badgeEl.trigger('click');
+        await press('Leave', 'A');
+
+        expect(lastModal()).toBeUndefined();
+        expect(h.plugin.badgeEl.textContent).toBe('Roaming');
+        expect(h.workspace.openPaths()).toEqual(['a.md', 'b.md']);
+    });
+
+    it('offers to leave only the current context', async () => {
+        const h = await setup();
+        h.plugin.badgeEl.trigger('click');
+
+        await expect(press('Leave', 'B')).rejects.toThrow();
+    });
+
     it('follows renamed files and folders everywhere', async () => {
         const h = await setup(true, ['a.md', 'dir/d.md']);
         h.workspace.rename('a.md', 'renamed.md');

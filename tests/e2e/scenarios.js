@@ -294,6 +294,14 @@ window.contextsE2E = { done: false, results: [] };
             await command('switch-to:B');
             return [[...left, saved('A')], [['a.md', 'b.md'], null, ['a.md', 'b.md']]];
         },
+        'Leave from the dialog that the context badge opens': async () => {
+            await reset(TWO);
+            await command('switch-to:A');
+            plugin().badgeEl.click();
+            await sleep(300);
+            await click('Leave', 'A');
+            return [[tabs(), badge(), !!modal()], [['a.md', 'b.md'], null, false]];
+        },
         'A split pane and a graph: only files are saved': async () => {
             await reset(TWO);
             await openOnly('a.md');
