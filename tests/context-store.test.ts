@@ -4,13 +4,14 @@ import { SavedContext } from '../src/types';
 
 function makeStore(initial: SavedContext[] = [], active: string | null = null, unopened: string[] = []) {
     let contexts = [...initial];
+    const missing = new Set<string>();
     let pointer: ActiveState | null = active === null
         ? null
         : { name: active, loaded: initial.find(c => c.name === active)?.items ?? [], unopened };
 
     const persistence: ContextPersistence = {
         read: () => contexts,
-        write: async (next) => { contexts = next; }
+        update: async (change) => { contexts = change(contexts) ?? contexts; }
     };
     const activePointer: ActivePointer = {
         get: () => pointer,
@@ -18,8 +19,9 @@ function makeStore(initial: SavedContext[] = [], active: string | null = null, u
     };
 
     return {
-        store: new ContextStore(persistence, activePointer),
+        store: new ContextStore(persistence, activePointer, path => !missing.has(path)),
         contexts: () => contexts,
+        missing,
         pointer: () => pointer?.name ?? null,
         unopened: () => pointer?.unopened
     };
@@ -29,7 +31,7 @@ describe('ContextStore CRUD', () => {
     it('appends a context with a new name', async () => {
         const h = makeStore([{ name: 'A', items: ['a.md'] }]);
 
-        await h.store.upsert('B', ['b.md']);
+        await h.store.save('B', ['b.md'], null);
 
         expect(h.contexts()).toEqual([
             { name: 'A', items: ['a.md'] },
@@ -40,7 +42,7 @@ describe('ContextStore CRUD', () => {
     it('replaces a context with an existing name instead of duplicating it', async () => {
         const h = makeStore([{ name: 'A', items: ['a.md'] }]);
 
-        await h.store.upsert('A', ['a.md', 'b.md']);
+        await h.store.save('A', ['a.md', 'b.md'], ['a.md']);
 
         expect(h.contexts()).toEqual([{ name: 'A', items: ['a.md', 'b.md'] }]);
     });
@@ -52,7 +54,7 @@ describe('ContextStore CRUD', () => {
             { name: 'C', items: ['c.md'] }
         ]);
 
-        await h.store.upsert('B', ['z.md']);
+        await h.store.save('B', ['z.md'], ['b.md']);
 
         expect(h.contexts().map(c => c.name)).toEqual(['A', 'B', 'C']);
     });
@@ -61,7 +63,7 @@ describe('ContextStore CRUD', () => {
         const h = makeStore();
         const items = ['a.md'];
 
-        await h.store.upsert('A', items);
+        await h.store.save('A', items, null);
         items.push('b.md');
 
         expect(h.contexts()[0].items).toEqual(['a.md']);
@@ -99,11 +101,11 @@ describe('ContextStore active pointer', () => {
         expect(h.store.getActive()).toBeUndefined();
     });
 
-    it('clears a pointer that names a context which no longer exists', () => {
-        const h = makeStore([{ name: 'A', items: ['a.md'] }], 'deleted-elsewhere');
+    it('has no active context while it is missing from the list, but keeps the pointer', () => {
+        const h = makeStore([{ name: 'A', items: ['a.md'] }], 'missing-for-now');
 
         expect(h.store.getActive()).toBeUndefined();
-        expect(h.pointer()).toBeNull();
+        expect(h.pointer()).toBe('missing-for-now');
     });
 
     it('clears the pointer when the active context is deleted', async () => {
@@ -126,38 +128,39 @@ describe('ContextStore active pointer', () => {
     });
 });
 
+describe('ContextStore.save', () => {
+    it('refuses to write over a list other than the expected one', async () => {
+        const h = makeStore([{ name: 'A', items: ['new'] }]);
+
+        expect(await h.store.save('A', ['x'], ['old'])).toBe('conflict');
+        expect(await h.store.save('A', ['x'], null)).toBe('conflict');
+        expect(await h.store.save('B', ['x'], ['old'])).toBe('gone');
+        expect(h.contexts()).toEqual([{ name: 'A', items: ['new'] }]);
+    });
+});
+
 describe('ContextStore.saveCapture', () => {
-    it('writes the items and reports success', async () => {
+    it('writes the open tabs to the active context', async () => {
         const h = makeStore([{ name: 'A', items: ['a.md'] }], 'A');
 
-        const saved = await h.store.saveCapture('A', ['x.md', 'y.md']);
-
-        expect(saved).toBe(true);
+        expect(await h.store.saveCapture(['x.md', 'y.md'], ['a.md'])).toBe('saved');
         expect(h.contexts()).toEqual([{ name: 'A', items: ['x.md', 'y.md'] }]);
     });
 
-    it('refuses to overwrite a context with an empty capture', async () => {
+    it('never empties a context or recreates a deleted one', async () => {
         const h = makeStore([{ name: 'A', items: ['a.md'] }], 'A');
-
-        const saved = await h.store.saveCapture('A', []);
-
-        expect(saved).toBe(false);
+        expect(await h.store.saveCapture([], ['a.md'])).toBe('gone');
         expect(h.contexts()).toEqual([{ name: 'A', items: ['a.md'] }]);
-    });
 
-    it('refuses to write to a context that no longer exists', async () => {
-        const h = makeStore([{ name: 'A', items: ['a.md'] }], 'A');
-
-        const saved = await h.store.saveCapture('gone', ['x.md']);
-
-        expect(saved).toBe(false);
-        expect(h.contexts()).toEqual([{ name: 'A', items: ['a.md'] }]);
+        const deleted = makeStore([], 'A');
+        expect(await deleted.store.saveCapture(['x.md'], ['a.md'])).toBe('gone');
+        expect(deleted.contexts()).toEqual([]);
     });
 
     it('keeps files that never opened on this device, in their original place', async () => {
         const h = makeStore([{ name: 'A', items: ['a', 'late', 'b', 'closed'] }], 'A', ['late']);
 
-        await h.store.saveCapture('A', ['a', 'b', 'new']);
+        await h.store.saveCapture(['a', 'b', 'new'], ['a', 'late', 'b', 'closed']);
 
         expect(h.contexts()[0].items).toEqual(['a', 'late', 'b', 'new']);
         expect(h.unopened()).toEqual(['late']);
@@ -166,10 +169,22 @@ describe('ContextStore.saveCapture', () => {
     it('treats a file as closable once it has been open', async () => {
         const h = makeStore([{ name: 'A', items: ['a', 'late'] }], 'A', ['late']);
 
-        await h.store.saveCapture('A', ['a', 'late']);
-        await h.store.saveCapture('A', ['a']);
+        await h.store.saveCapture(['a', 'late'], ['a', 'late']);
+        await h.store.saveCapture(['a'], ['a', 'late']);
 
         expect(h.contexts()[0].items).toEqual(['a']);
+    });
+
+    it('keeps a file that went missing, even after it comes back', async () => {
+        const h = makeStore([{ name: 'A', items: ['a', 'b'] }], 'A');
+        h.missing.add('b');
+        h.store.markMissing();
+        h.missing.delete('b');
+
+        expect(h.store.getStatus(['a'])).toBe('clean');
+        await h.store.saveCapture(['a', 'x'], ['a', 'b']);
+
+        expect(h.contexts()[0].items).toEqual(['a', 'b', 'x']);
     });
 });
 
@@ -185,11 +200,20 @@ describe('ContextStore.getStatus', () => {
         expect(makeStore([{ name: 'A', items: ['a'] }]).store.getStatus(['a'])).toBe('none');
     });
 
+    it('takes mostly replaced tabs as unrelated, but not mostly closed ones', () => {
+        const h = makeStore([{ name: 'A', items: ['a', 'b', 'c'] }], 'A');
+
+        expect(h.store.getStatus(['a', 'x'])).toBe('unrelated');
+        expect(h.store.getStatus(['a', 'b', 'x'])).toBe('changed');
+        expect(h.store.getStatus(['a'])).toBe('changed');
+    });
+
     it('reports a conflict only when both sides changed', async () => {
         const h = load();
-        await h.store.upsert('A', ['a', 'c']);
+        await h.store.save('A', ['a', 'c'], ['a', 'b']);
 
-        expect(h.store.changedElsewhere()).toBe(true);
+        expect(h.store.wouldOverwriteEdit(['a', 'b'])).toBe(true);
+        expect(h.store.getStatus(['a', 'c'])).toBe('clean');
         expect(h.store.getStatus(['a', 'b'])).toBe('clean');
         expect(h.store.getStatus(['a', 'x'])).toBe('conflict');
         expect(h.store.getStatus(['x'])).toBe('conflict');
@@ -197,7 +221,7 @@ describe('ContextStore.getStatus', () => {
 
     it('is clean again after saving, including with unopened files', async () => {
         const h = load(['b']);
-        await h.store.saveCapture('A', ['a', 'x']);
+        await h.store.saveCapture(['a', 'x'], ['a', 'b']);
 
         expect(h.contexts()[0].items).toEqual(['a', 'b', 'x']);
         expect(h.store.getStatus(['a', 'x'])).toBe('clean');

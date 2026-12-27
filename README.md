@@ -13,7 +13,7 @@ Contexts supports **all file types** including **PDFs, Canvases, Images, and Mar
 - **Safe Switching:** Switches contexts smoothly without leaving empty panes or glitches.
 - **Save & Overwrite:** Easily save your current layout. Includes protection against accidental overwrites.
 - **Quick Update:** Re-save the context you are already in with `Contexts: Update current context` — no naming, and no dialog unless the update looks risky.
-- **Auto-Save on Switch:** Optionally save the outgoing context before switching away, so you return to where you left off. It skips saving, and tells you, if the tabs no longer belong to the context or the context was changed elsewhere. Off by default; enable it in settings.
+- **Auto-Save on Switch:** Optionally save the outgoing context before switching away, so you return to where you left off. It skips saving, and tells you, if most of the context's files were replaced by others or the context was changed elsewhere. Off by default; enable it in settings.
 - **Undo a Switch:** `Contexts: Restore previous tabs` brings back the tabs your last switch replaced, even if they were never saved.
 - **Per-Context Hotkeys:** Every saved context gets its own `Switch to "…"` command, so you can bind a key to the contexts you use most.
 - **Management UI:**
@@ -37,9 +37,9 @@ Switching to the context you are already in reloads its saved tabs. If you switc
 
 ### 3. Updating the Current Context
 1. Run the command `Contexts: Update current context`.
-2. Your open tabs overwrite the context you are currently in. It asks first only if the context was changed elsewhere, or if none of its files are still open.
+2. Your open tabs overwrite the context you are currently in. It asks first only if the context was changed elsewhere, or if most of its files were replaced by others.
 
-Files that could not be opened on this device, for example because they have not synced yet, stay in the context. To drop them, save over the context with `Contexts: Save current context`.
+Files that are missing or could not be opened on this device, for example because they have not synced yet, stay in the context. To drop them, save over the context with `Contexts: Save current context`.
 
 If you have not saved or switched to a context yet, this opens the normal save dialog instead.
 

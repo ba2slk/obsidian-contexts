@@ -30,17 +30,19 @@ Lint, tests and build must pass before a change is done. CI runs the same three 
 Mistakes here lose users' saved contexts, often on every synced device.
 
 - **Synced or per-device:** `data.json` syncs between devices. State about this device, such as the active context, belongs in `app.saveLocalStorage`.
-- **External changes:** `onExternalSettingsChange` must reload settings, or the next save writes a stale list over contexts from other devices.
+- **Writing `data.json`:** always go through `updateSettings`, which applies one change to the latest file. Never write settings from memory, which may be older than what another device synced.
+- **Silent failures:** `openFile()` and `saveData()` resolve even if they failed, and `loadData()` returns `undefined` for an unreadable file. Check the outcome.
+- **Reused tabs:** `getLeaf('tab')` returns the active tab if it is empty, instead of a new one.
 - **Deferred tabs:** after a restart, tabs that have not been shown are not `FileView`s. Read open files through `captureOpenFiles`.
 - **Missing files:** a file that does not exist may simply not have synced yet. Do not drop it from a context without the user asking.
-- **Switching:** open the new tabs before closing the old ones, roll back on failure, and never let two switches overlap.
+- **Overlap:** run anything that switches, saves or deletes through `exclusively` in `actions.ts`. Open the new tabs before closing the old ones, and roll back on failure.
 - **Command ids:** hotkeys are bound to them, so do not rename them. `removeCommand` takes the id without the `contexts:` prefix.
 - **API level:** newer Obsidian APIs may require raising `minAppVersion` in `manifest.json`.
 
 ## Tests
 
 - Add a regression test with every bug fix, and check that it fails without the fix.
-- The stub only imitates Obsidian. Check changes to tabs, views or sync in the real app too, using a throwaway vault rather than a real one.
+- The stub only imitates Obsidian, including the behaviours listed above. If the app behaves differently, fix the stub first. Check changes to tabs, views or sync in the real app too, using a throwaway vault rather than a real one.
 
 ## Conventions
 

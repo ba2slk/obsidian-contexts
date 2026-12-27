@@ -1,6 +1,6 @@
 import { App, Modal, Notice, Setting } from 'obsidian';
 import type ContextsPlugin from '../main';
-import { ConfirmOverwriteModal } from './confirm-overwrite-modal';
+import { saveContextAs } from '../actions';
 import { captureOpenFiles } from '../workspace-io';
 
 export class SaveContextModal extends Modal {
@@ -20,35 +20,23 @@ export class SaveContextModal extends Modal {
             .setHeading();
         
         const saveAndClose = async () => {
-            if (!contextName) {
+            const name = contextName.trim();
+            if (!name) {
                 new Notice("Please enter a context name.");
                 return;
             }
 
-            const items = captureOpenFiles(this.app);
-
-            if (items.length === 0) {
+            const getItems = () => captureOpenFiles(this.app);
+            if (getItems().length === 0) {
                 new Notice("No open files to save.");
                 return;
             }
 
-            const executeSave = async () => {
-                await this.plugin.store.upsert(contextName, items);
-                this.plugin.store.setActive(contextName, items);
-
-                new Notice(`Context "${contextName}" saved with ${items.length} items.`);
+            await saveContextAs(this.plugin, name, getItems, items => {
+                this.plugin.store.setActive(name, items);
+                new Notice(`Context "${name}" saved with ${items.length} items.`);
                 this.close();
-            };
-
-            const exists = this.plugin.store.get(contextName) !== undefined;
-
-            if (exists) {
-                new ConfirmOverwriteModal(this.app, contextName, () => {
-                    void executeSave();
-                }).open();
-            } else {
-                await executeSave();
-            }
+            });
         };
 
         new Setting(contentEl)

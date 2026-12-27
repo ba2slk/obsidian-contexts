@@ -3,7 +3,11 @@ import { SavedContext } from './types';
 /** Where saved contexts live. Backed by `data.json`, so this syncs between devices. */
 export interface ContextPersistence {
     read(): SavedContext[];
-    write(contexts: SavedContext[]): Promise<void>;
+    /**
+     * Apply `change` to the latest list on disk and write the result. Returning
+     * null writes nothing. Rejects if the list could not be read or written.
+     */
+    update(change: (contexts: SavedContext[]) => SavedContext[] | null): Promise<void>;
 }
 
 export interface ActiveState {
@@ -11,9 +15,9 @@ export interface ActiveState {
     /** The saved list as it was when this device loaded or last saved it. */
     loaded: string[];
     /**
-     * Files of `loaded` that could not be opened, often because they have not
-     * synced to this device yet. The user never closed them, so saving the open
-     * tabs must not drop them.
+     * Files of `loaded` that are not open for a reason other than the user
+     * closing them: not synced yet, deleted, or not supported on this device.
+     * Saving the open tabs must not drop them.
      */
     unopened: string[];
 }
@@ -26,6 +30,9 @@ export interface ActivePointer {
 
 /** How the open tabs relate to the active context. See docs/adr/0001. */
 export type ActiveStatus = 'none' | 'clean' | 'conflict' | 'unrelated' | 'changed';
+
+/** `conflict`: the list on disk is not the expected one. `gone`: the context does not exist. */
+export type SaveResult = 'saved' | 'conflict' | 'gone';
 
 const sameList = (a: string[], b: string[]) =>
     a.length === b.length && a.every((path, index) => path === b[index]);
@@ -43,7 +50,8 @@ export function renameInState(state: ActiveState, from: string, to: string): Act
 export class ContextStore {
     constructor(
         private readonly persistence: ContextPersistence,
-        private readonly pointer: ActivePointer
+        private readonly pointer: ActivePointer,
+        private readonly fileExists: (path: string) => boolean
     ) {}
 
     list(): SavedContext[] {
@@ -54,22 +62,16 @@ export class ContextStore {
         return this.list().find(context => context.name === name);
     }
 
-    async upsert(name: string, items: string[]): Promise<void> {
-        const contexts = [...this.list()];
-        const entry: SavedContext = { name, items: [...items] };
-        const index = contexts.findIndex(context => context.name === name);
-
-        if (index === -1) {
-            contexts.push(entry);
-        } else {
-            contexts[index] = entry;
-        }
-
-        await this.persistence.write(contexts);
+    /**
+     * Save `items` under `name`, provided the list on disk is still `expected`
+     * (null: the context does not exist yet).
+     */
+    async save(name: string, items: string[], expected: string[] | null): Promise<SaveResult> {
+        return this.replace(name, expected, () => items);
     }
 
     async delete(name: string): Promise<void> {
-        await this.persistence.write(this.list().filter(context => context.name !== name));
+        await this.persistence.update(contexts => contexts.filter(context => context.name !== name));
 
         if (this.pointer.get()?.name === name) {
             this.pointer.set(null);
@@ -78,7 +80,16 @@ export class ContextStore {
 
     /** Record that the open tabs now show context `name`, whose saved list is `loaded`. */
     setActive(name: string, loaded: string[], unopened: string[] = []): void {
-        this.pointer.set({ name, loaded: [...loaded], unopened: [...unopened] });
+        this.pointer.set({ name, loaded: [...loaded], unopened: loaded.filter(path => unopened.includes(path)) });
+    }
+
+    /**
+     * The active context, or undefined if there is none. The pointer is kept if
+     * its context is missing, because the list may only be out of date for now.
+     */
+    getActive(): SavedContext | undefined {
+        const state = this.pointer.get();
+        return state ? this.get(state.name) : undefined;
     }
 
     getActiveState(): ActiveState | null {
@@ -89,28 +100,86 @@ export class ContextStore {
         this.pointer.set(state);
     }
 
-    /** Whether the active context was saved elsewhere since this device loaded it. */
-    changedElsewhere(): boolean {
+    /**
+     * Remember which files of the active context are missing from the vault.
+     * Obsidian closes their tabs, which must not look like the user closing them
+     * once the files come back.
+     */
+    markMissing(): void {
+        const state = this.pointer.get();
+        if (!state) {
+            return;
+        }
+
+        const unopened = state.loaded.filter(path => state.unopened.includes(path) || !this.fileExists(path));
+        if (!sameList(unopened, state.unopened)) {
+            this.pointer.set({ ...state, unopened });
+        }
+    }
+
+    /** Whether the open tabs show exactly the files of `list` that this device can open. */
+    private shows(open: string[], list: string[], state: ActiveState): boolean {
+        return sameList(open, list.filter(path =>
+            open.includes(path) || (!state.unopened.includes(path) && this.fileExists(path))));
+    }
+
+    /** Whether saving `open` would overwrite an edit that this device has not loaded. */
+    wouldOverwriteEdit(open: string[]): boolean {
         const context = this.getActive();
         const state = this.pointer.get();
-        return !!context && !!state && !sameList(context.items, state.loaded);
+        return !!context && !!state
+            && !sameList(context.items, state.loaded)
+            && !this.shows(open, context.items, state);
     }
 
     /** Compare the open tabs with what this device loaded. The first match wins. */
     getStatus(open: string[]): ActiveStatus {
-        const state = this.getActiveState();
-        if (!state) {
+        const context = this.getActive();
+        const state = this.pointer.get();
+        if (!context || !state) {
             return 'none';
         }
 
-        const opened = state.loaded.filter(path => !state.unopened.includes(path));
-        if (sameList(open, opened)) {
+        if (this.shows(open, state.loaded, state) || this.shows(open, context.items, state)) {
             return 'clean';
         }
-        if (this.changedElsewhere()) {
+        if (this.wouldOverwriteEdit(open)) {
             return 'conflict';
         }
-        return opened.some(path => open.includes(path)) ? 'changed' : 'unrelated';
+
+        // Closing tabs is normal use. Closing most of them and opening others
+        // looks like different work that happens to share a file.
+        const opened = state.loaded.filter(path => !state.unopened.includes(path) && this.fileExists(path));
+        const left = opened.filter(path => open.includes(path)).length;
+        const added = open.some(path => !state.loaded.includes(path));
+        return left === 0 || (added && left * 2 < opened.length) ? 'unrelated' : 'changed';
+    }
+
+    /**
+     * Write the open tabs to the active context, provided its list on disk is
+     * still `expected`. Files the user did not close keep their place.
+     */
+    async saveCapture(open: string[], expected: string[]): Promise<SaveResult> {
+        const state = this.pointer.get();
+        if (!state || open.length === 0) {
+            return 'gone';
+        }
+
+        let merged: string[] = [];
+        const result = await this.replace(state.name, expected, current => {
+            merged = [...open];
+            current.forEach((path, index) => {
+                if (!merged.includes(path) && (state.unopened.includes(path) || !this.fileExists(path))) {
+                    merged.splice(index, 0, path);
+                }
+            });
+            return merged;
+        });
+
+        if (result === 'saved') {
+            this.setActive(state.name, merged, merged.filter(path => !open.includes(path)));
+        }
+        return result;
     }
 
     /** Follow a renamed or moved file or folder in every list. */
@@ -120,64 +189,42 @@ export class ContextStore {
             this.pointer.set(renameInState(state, from, to));
         }
 
-        const contexts = this.list();
-        if (contexts.some(context => context.items.some(path => renamedPath(path, from, to) !== path))) {
-            await this.persistence.write(contexts.map(context => ({
+        const isAffected = (path: string) => renamedPath(path, from, to) !== path;
+        if (this.list().some(context => context.items.some(isAffected))) {
+            await this.persistence.update(contexts => contexts.map(context => ({
                 ...context,
                 items: context.items.map(path => renamedPath(path, from, to))
             })));
         }
     }
 
-    /**
-     * The active context, or undefined if there is none. A pointer naming a
-     * context that no longer exists — deleted on another device and synced
-     * across — is cleared rather than reported as an error.
-     */
-    getActive(): SavedContext | undefined {
-        const state = this.pointer.get();
-        if (!state) {
-            return undefined;
-        }
+    private async replace(
+        name: string,
+        expected: string[] | null,
+        build: (current: string[]) => string[]
+    ): Promise<SaveResult> {
+        let result: SaveResult = 'saved';
 
-        const context = this.get(state.name);
-        if (!context) {
-            this.pointer.set(null);
-            return undefined;
-        }
-
-        return context;
-    }
-
-    /**
-     * Write the open tabs to an existing context without asking. Files that were
-     * never opened on this device keep their place in the list. Returns false
-     * without writing when there is nothing to save, so that closing every tab
-     * and switching cannot silently empty a saved context.
-     */
-    async saveCapture(name: string, items: string[]): Promise<boolean> {
-        const context = this.get(name);
-        if (items.length === 0 || !context) {
-            return false;
-        }
-
-        const state = this.pointer.get();
-        const unopened = state?.name === name
-            ? context.items.filter(path => state.unopened.includes(path) && !items.includes(path))
-            : [];
-
-        const merged = [...items];
-        context.items.forEach((path, index) => {
-            if (unopened.includes(path)) {
-                merged.splice(index, 0, path);
+        await this.persistence.update(contexts => {
+            const current = contexts.find(context => context.name === name);
+            if (!current && expected) {
+                result = 'gone';
+                return null;
             }
+            if (current && !(expected && sameList(current.items, expected))) {
+                result = 'conflict';
+                return null;
+            }
+
+            const items = [...build(current?.items ?? [])];
+            if (!current) {
+                return [...contexts, { name, items }];
+            }
+            return sameList(items, current.items)
+                ? null
+                : contexts.map(context => context === current ? { ...context, items } : context);
         });
 
-        await this.upsert(name, merged);
-
-        if (state?.name === name) {
-            this.setActive(name, merged, unopened);
-        }
-        return true;
+        return result;
     }
 }

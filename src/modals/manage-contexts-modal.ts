@@ -1,6 +1,6 @@
 import { App, Modal, normalizePath, Notice, Setting } from 'obsidian';
 import type ContextsPlugin from '../main';
-import { ConfirmOverwriteModal } from './confirm-overwrite-modal';
+import { saveContextAs } from '../actions';
 import { FileSelectorModal } from './file-selector-modal';
 
 export class ManageContextsModal extends Modal {
@@ -83,33 +83,23 @@ export class ManageContextsModal extends Modal {
                 .setCta()
                 .onClick(() => {
                     void (async () => {
-                        if (!this.newContextName) {
+                        const name = this.newContextName.trim();
+                        const items = [...this.newContextItems];
+                        if (!name) {
                             new Notice('Please enter a context name.');
                             return;
                         }
-                        if (this.newContextItems.length === 0) {
+                        if (items.length === 0) {
                             new Notice('Please add at least one file.');
                             return;
                         }
 
-                        const executeSave = async () => {
-                            await this.plugin.store.upsert(this.newContextName, this.newContextItems);
-
-                            new Notice(`Context "${this.newContextName}" created.`);
-
+                        await saveContextAs(this.plugin, name, () => items, () => {
+                            new Notice(`Context "${name}" created.`);
                             this.newContextName = '';
                             this.newContextItems = [];
                             this.display();
-                        };
-
-                        const exists = this.plugin.store.get(this.newContextName) !== undefined;
-                        if (exists) {
-                            new ConfirmOverwriteModal(this.app, this.newContextName, () => {
-                                void executeSave();
-                            }).open();
-                        } else {
-                            await executeSave();
-                        }
+                        });
                     })();
                 }));
 

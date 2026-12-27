@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SaveContextModal } from '../src/modals/save-context-modal';
 import { ManageContextsModal } from '../src/modals/manage-contexts-modal';
 import { SwitchContextModal } from '../src/modals/switch-context-modal';
-import { lastModal, loadPlugin, makeWorkspace, notices, press, pressEnter, runCommand, resetStubs, typeName } from './helpers';
+import { lastModal, loadPlugin, makeWorkspace, notices, press, pressEnter, runCommand, resetStubs, settle, typeName } from './helpers';
 
 type Loaded = Awaited<ReturnType<typeof loadPlugin>>;
 
@@ -123,7 +123,7 @@ describe('switching contexts', () => {
     it('restores the previous tabs and tells the user when a file fails to open', async () => {
         vi.spyOn(console, 'error').mockImplementation(() => undefined);
         const workspace = makeWorkspace(['x.md', 'y.md', 'a.md', 'b.md'], ['x.md', 'y.md']);
-        workspace.failToOpen('b.md');
+        workspace.throwOnOpen('b.md');
         const loaded = await loadPlugin(workspace.app, {
             savedContexts: [{ name: 'Broken', items: ['a.md', 'b.md'] }, { name: 'Fine', items: ['a.md'] }]
         });
@@ -142,13 +142,24 @@ describe('switching contexts', () => {
         vi.spyOn(console, 'error').mockImplementation(() => undefined);
         const workspace = makeWorkspace(['a.md', 'b.md'], []);
         workspace.addEmptyTab();
-        workspace.failToOpen('b.md');
+        workspace.throwOnOpen('b.md');
         const loaded = await loadPlugin(workspace.app, { savedContexts: [{ name: 'Broken', items: ['a.md', 'b.md'] }] });
 
         open(loaded);
         await press('Switch', 'Broken');
 
         expect(workspace.openPaths()).toEqual([null]);
+    });
+
+    it('opens every file when the active tab is an empty one among others', async () => {
+        const workspace = makeWorkspace(['x.md', 'a.md', 'b.md'], ['x.md']);
+        workspace.addEmptyTab();
+        const loaded = await loadPlugin(workspace.app, { savedContexts: [{ name: 'Work', items: ['a.md', 'b.md'] }] });
+
+        open(loaded);
+        await press('Switch', 'Work');
+
+        expect(workspace.openPaths()).toEqual(['a.md', 'b.md']);
     });
 
     it('keeps the current tabs when every saved file is missing', async () => {
@@ -159,7 +170,7 @@ describe('switching contexts', () => {
         await press('Switch', 'Work');
 
         expect(workspace.openPaths()).toEqual(['x.md']);
-        expect(notices()).toContain('No valid files found in context "Work".');
+        expect(notices()).toContain('None of the files in "Work" could be opened.');
     });
 
     it('deletes only the chosen context', async () => {
@@ -341,7 +352,7 @@ describe('quick save, auto-save and per-context commands', () => {
         await runCommand(loaded.plugin, 'switch-to:B');
 
         expect(workspace.openPaths()).toEqual(['a.md', 'extra.md']);
-        expect(notices()).toContain('Could not auto-save "A". Switch cancelled.');
+        expect(notices()).toContain('Could not auto-save "A". Your tabs were left as they were.');
     });
 
     it('does not drop files that had not synced yet, even if they arrive later', async () => {
@@ -579,6 +590,7 @@ describe('checking the active context before saving', () => {
         const h = await setup(true, ['a.md', 'dir/d.md']);
         h.workspace.rename('a.md', 'renamed.md');
         h.workspace.rename('dir', 'moved');
+        await settle();
 
         // Checked before switching: auto-save would write the new paths anyway.
         expect(h.saved('A')).toEqual(['renamed.md', 'moved/d.md']);
@@ -601,5 +613,295 @@ describe('checking the active context before saving', () => {
 
         expect(plugin.store.getActive()).toBeUndefined();
         expect(plugin.getSnapshot()).toBeNull();
+    });
+});
+
+describe('data.json', () => {
+    const list = [{ name: 'A', items: ['a.md'] }, { name: 'B', items: ['b.md'] }];
+    const files = ['a.md', 'b.md', 'x.md'];
+
+    beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => undefined); });
+
+    it('is never overwritten while it cannot be read', async () => {
+        const loaded = await loadPlugin(makeWorkspace(files, ['x.md']).app, { savedContexts: list });
+
+        // loadData() returns undefined for invalid JSON, such as a half-synced file.
+        loaded.disk.data = undefined;
+        await loaded.plugin.onExternalSettingsChange();
+        expect(loaded.plugin.store.list()).toEqual(list);
+
+        await save(loaded, 'New');
+        loaded.plugin.settingTab.display();
+        await loaded.plugin.settingTab.containerEl.children
+            .find((row: { name: string }) => row.name === 'Show ribbon icon').onToggle(false);
+        expect(loaded.disk.data).toBeUndefined();
+        expect(notices()).toContain('Could not save "New".');
+
+        loaded.disk.data = { savedContexts: list };
+        await press('Save');
+        expect(names(loaded)).toEqual(['A', 'B', 'New']);
+    });
+
+    it('is left alone if it cannot be read at startup', async () => {
+        const loaded = await loadPlugin(makeWorkspace(files, ['x.md']).app, undefined);
+        loaded.disk.data = undefined;
+        await loaded.plugin.onExternalSettingsChange();
+
+        await save(loaded, 'New');
+
+        expect(loaded.disk.data).toBeUndefined();
+    });
+
+    it('keeps edits from other devices that were not loaded yet', async () => {
+        const loaded = await loadPlugin(makeWorkspace(files, ['x.md']).app, { savedContexts: list });
+
+        loaded.disk.data = { savedContexts: [...list, { name: 'Phone', items: ['a.md'] }] };
+        await save(loaded, 'New');
+
+        expect(names(loaded)).toEqual(['A', 'B', 'Phone', 'New']);
+    });
+
+    it('does not auto-save over an edit that was not loaded yet', async () => {
+        const workspace = makeWorkspace(files, []);
+        const loaded = await loadPlugin(workspace.app, { savedContexts: list, autoSaveOnSwitch: true });
+        await runCommand(loaded.plugin, 'switch-to:A');
+        workspace.openTab('x.md');
+
+        loaded.disk.data = {
+            savedContexts: [{ name: 'A', items: ['b.md'] }, list[1]], autoSaveOnSwitch: true
+        };
+        await runCommand(loaded.plugin, 'switch-to:B');
+
+        expect(loaded.disk.data.savedContexts[0].items).toEqual(['b.md']);
+        expect(notices().some(text => text.includes('changed elsewhere'))).toBe(true);
+    });
+
+    it('reports a write that failed silently', async () => {
+        const workspace = makeWorkspace(files, []);
+        const loaded = await loadPlugin(workspace.app, { savedContexts: list, autoSaveOnSwitch: true });
+        await runCommand(loaded.plugin, 'switch-to:A');
+        workspace.openTab('x.md');
+        // The real saveData() resolves even if nothing was written.
+        loaded.plugin.saveData = async () => undefined;
+
+        await runCommand(loaded.plugin, 'update-current-context');
+        expect(notices()).toContain('Could not update "A".');
+        expect(notices()).not.toContain('Context "A" updated.');
+
+        await runCommand(loaded.plugin, 'switch-to:B');
+        expect(workspace.openPaths()).toEqual(['a.md', 'x.md']);
+    });
+
+    it('tolerates malformed entries', async () => {
+        const loaded = await loadPlugin(makeWorkspace(files, []).app, {
+            savedContexts: [{ name: 'Broken' }, null, { items: ['a.md'] }, ...list]
+        });
+        new ManageContextsModal(loaded.plugin.app, loaded.plugin).open();
+        await press('Delete', 'Broken');
+
+        expect(names(loaded)).toEqual(['A', 'B']);
+    });
+});
+
+describe('operations that overlap or wait', () => {
+    const files = ['a.md', 'b.md', 'c.md', 'x.md', 'y.md'];
+    const start = async (autoSaveOnSwitch = false) => {
+        const workspace = makeWorkspace(files, []);
+        const loaded = await loadPlugin(workspace.app, {
+            savedContexts: [{ name: 'A', items: ['a.md', 'b.md'] }, { name: 'B', items: ['c.md'] }], autoSaveOnSwitch
+        });
+        await runCommand(loaded.plugin, 'switch-to:A');
+        const edit = async (next: { name: string, items: string[] }[]) => {
+            loaded.disk.data = { savedContexts: next, autoSaveOnSwitch };
+            await loaded.plugin.onExternalSettingsChange();
+        };
+        return { ...loaded, workspace, edit, run: (id: string) => runCommand(loaded.plugin, id) };
+    };
+
+    it('does not switch or leave until a slow save has finished', async () => {
+        const h = await start();
+        h.workspace.openTab('x.md');
+        let finish: () => void = () => undefined;
+        const write = h.plugin.saveData;
+        h.plugin.saveData = async (data: unknown) => {
+            await new Promise<void>(resolve => { finish = resolve; });
+            await write(data);
+        };
+
+        await h.run('update-current-context');
+        await h.run('switch-to:B');
+        await h.run('leave-current-context');
+        expect(h.workspace.openPaths()).toEqual(['a.md', 'b.md', 'x.md']);
+
+        finish();
+        await settle();
+        expect(h.plugin.store.getActive()).toEqual({ name: 'A', items: ['a.md', 'b.md', 'x.md'] });
+        await h.run('switch-to:B');
+        expect(h.workspace.openPaths()).toEqual(['c.md']);
+    });
+
+    it('asks again if the context changed while the question was open', async () => {
+        const h = await start();
+        h.workspace.closeTabs();
+        h.workspace.openTab('x.md');
+        await h.run('update-current-context');
+        const newer = [{ name: 'A', items: ['y.md'] }];
+        await h.edit(newer);
+
+        await press('Save anyway');
+        expect(h.disk.data.savedContexts).toEqual(newer);
+
+        await press('Save anyway');
+        expect(h.disk.data.savedContexts).toEqual([{ name: 'A', items: ['x.md'] }]);
+    });
+
+    it('says so if the context was deleted while the question was open', async () => {
+        const h = await start();
+        h.workspace.closeTabs();
+        h.workspace.openTab('x.md');
+        await h.run('update-current-context');
+        await h.edit([]);
+
+        await press('Save anyway');
+
+        expect(h.disk.data.savedContexts).toEqual([]);
+        expect(notices()).not.toContain('Context "A" updated.');
+        expect(notices().some(text => text.includes('Nothing was saved'))).toBe(true);
+    });
+
+    it('asks if someone else created the name while the save dialog was open', async () => {
+        const h = await start();
+        new SaveContextModal(h.plugin.app, h.plugin).open();
+        typeName('Taken');
+        h.disk.data = { savedContexts: [{ name: 'Taken', items: ['y.md'] }] };
+
+        await press('Save');
+        expect(h.disk.data.savedContexts).toEqual([{ name: 'Taken', items: ['y.md'] }]);
+        await press('Save anyway');
+        expect(h.disk.data.savedContexts).toEqual([{ name: 'Taken', items: ['a.md', 'b.md'] }]);
+    });
+
+    it('creates one context when the button is pressed twice', async () => {
+        const h = await start();
+        new ManageContextsModal(h.plugin.app, h.plugin).open();
+        await press('Add file');
+        await press('📄 x.md');
+        typeName('  Twice ');
+        await Promise.all([press('Create context'), press('Create context')]);
+
+        expect(names(h)).toEqual(['A', 'B', 'Twice']);
+    });
+
+    it('follows a file renamed during a switch', async () => {
+        const h = await start();
+        const { workspace } = h.workspace.app;
+        const getLeaf = workspace.getLeaf;
+        workspace.getLeaf = () => {
+            workspace.getLeaf = getLeaf;
+            h.workspace.rename('c.md', 'c2.md');
+            h.workspace.rename('a.md', 'a2.md');
+            return getLeaf();
+        };
+        await h.run('switch-to:B');
+        await settle();
+
+        expect(h.plugin.store.getStatus(h.workspace.openPaths())).toBe('clean');
+        await h.run('restore-previous-tabs');
+        expect(h.workspace.openPaths()).toEqual(['a2.md', 'b.md']);
+        expect(h.plugin.store.list()).toEqual([{ name: 'A', items: ['a2.md', 'b.md'] }, { name: 'B', items: ['c2.md'] }]);
+    });
+});
+
+describe('tabs as the real app handles them', () => {
+    const files = ['a.md', 'b.md', 'c.md', 'x.md'];
+    const start = async (items: string[], prepare: (w: ReturnType<typeof makeWorkspace>) => void = () => undefined) => {
+        const workspace = makeWorkspace(files, ['x.md']);
+        prepare(workspace);
+        const loaded = await loadPlugin(workspace.app, {
+            savedContexts: [{ name: 'A', items }, { name: 'B', items: ['c.md'] }], autoSaveOnSwitch: true
+        });
+        await runCommand(loaded.plugin, 'switch-to:A');
+        return { ...loaded, workspace, run: (id: string) => runCommand(loaded.plugin, id) };
+    };
+
+    it('keeps a file that this device cannot show', async () => {
+        const h = await start(['a.md', 'b.md'], w => { w.failToOpen('a.md'); });
+        expect(h.workspace.openPaths()).toEqual(['b.md']);
+        expect(notices()).toContain('Switched to "A" — 1 file could not be opened.');
+
+        h.workspace.openTab('x.md');
+        await h.run('switch-to:B');
+
+        expect(h.disk.data.savedContexts[0].items).toEqual(['a.md', 'b.md', 'x.md']);
+    });
+
+    it('keeps the current tabs if no file can be shown', async () => {
+        const h = await start(['a.md'], w => { w.failToOpen('a.md'); });
+
+        expect(h.workspace.openPaths()).toEqual(['x.md']);
+        expect(h.plugin.store.getActive()).toBeUndefined();
+    });
+
+    it('does not lose a file to a reused empty tab that could not show the first one', async () => {
+        const h = await start(['a.md', 'b.md', 'c.md'], w => { w.addEmptyTab(); w.failToOpen('a.md'); });
+
+        expect(h.workspace.openPaths()).toEqual(['b.md', 'c.md']);
+    });
+
+    it('does not drop a file that sync deleted and brought back', async () => {
+        const h = await start(['a.md', 'b.md']);
+        h.workspace.removeFile('b.md');
+        await settle();
+        h.workspace.addFile('b.md');
+        h.workspace.openTab('x.md');
+
+        await h.run('switch-to:B');
+
+        expect(h.disk.data.savedContexts[0].items).toEqual(['a.md', 'b.md', 'x.md']);
+    });
+
+    it('keeps the order if new tabs are not focused', async () => {
+        const h = await start(['a.md', 'b.md', 'c.md'], w => { w.turnOffFocusNewTabs(); });
+
+        expect(h.workspace.openPaths()).toEqual(['a.md', 'b.md', 'c.md']);
+    });
+
+    it('restores views without a file', async () => {
+        const h = await start(['a.md']);
+        h.workspace.openView('graph');
+
+        await h.run('switch-to:B');
+        await h.run('restore-previous-tabs');
+
+        expect(h.workspace.viewTypes()).toEqual(['markdown', 'graph']);
+    });
+
+    it('keeps the previous tabs when an unchanged context is reloaded', async () => {
+        const h = await start(['a.md']);
+        await h.run('switch-to:A');
+        await h.run('restore-previous-tabs');
+
+        expect(h.workspace.openPaths()).toEqual(['x.md']);
+    });
+
+    it('can bring back a tab that a reload closed', async () => {
+        const h = await start(['a.md']);
+        h.workspace.openTab('b.md');
+        await h.run('switch-to:A');
+        expect(h.workspace.openPaths()).toEqual(['a.md']);
+
+        await h.run('restore-previous-tabs');
+
+        expect(h.workspace.openPaths()).toEqual(['a.md', 'b.md']);
+    });
+
+    it('auto-saves the context that a restore leaves', async () => {
+        const h = await start(['a.md']);
+        await h.run('switch-to:B');
+        h.workspace.openTab('b.md');
+
+        await h.run('restore-previous-tabs');
+
+        expect(h.disk.data.savedContexts[1].items).toEqual(['c.md', 'b.md']);
     });
 });

@@ -1,5 +1,6 @@
-import { App, PluginSettingTab, Setting } from 'obsidian';
+import { App, Notice, PluginSettingTab, Setting } from 'obsidian';
 import type ContextsPlugin from './main';
+import { ContextsPluginSettings } from './types';
 import { ManageContextsModal } from './modals/manage-contexts-modal';
 
 export class ContextsSettingTab extends PluginSettingTab {
@@ -8,6 +9,16 @@ export class ContextsSettingTab extends PluginSettingTab {
     constructor(app: App, plugin: ContextsPlugin) {
         super(app, plugin);
         this.plugin = plugin;
+    }
+
+    private async save(change: Partial<ContextsPluginSettings>) {
+        try {
+            await this.plugin.updateSettings(settings => ({ ...settings, ...change }));
+        } catch (error) {
+            console.error('Contexts: could not save settings', error);
+            new Notice('Could not save this setting.');
+            this.display();
+        }
     }
 
     display(): void {
@@ -19,21 +30,14 @@ export class ContextsSettingTab extends PluginSettingTab {
             .setDesc('Show the "save current context" icon in the left ribbon sidebar.')
             .addToggle(toggle => toggle
                 .setValue(this.plugin.settings.showRibbonIcon)
-                .onChange(async (value) => {
-                    this.plugin.settings.showRibbonIcon = value;
-                    await this.plugin.saveSettings();
-                    this.plugin.refreshRibbonIcon();
-                }));
+                .onChange(value => this.save({ showRibbonIcon: value })));
 
         new Setting(containerEl)
             .setName('Auto-save on switch')
             .setDesc('Save the current context before switching away from it.')
             .addToggle(toggle => toggle
                 .setValue(this.plugin.settings.autoSaveOnSwitch)
-                .onChange(async (value) => {
-                    this.plugin.settings.autoSaveOnSwitch = value;
-                    await this.plugin.saveSettings();
-                }));
+                .onChange(value => this.save({ autoSaveOnSwitch: value })));
 
         new Setting(containerEl)
             .setName('Management')

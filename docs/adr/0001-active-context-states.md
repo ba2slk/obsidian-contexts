@@ -33,8 +33,8 @@ stateDiagram-v2
         [*] --> Clean
         Clean --> Changed: tabs opened, closed or reordered
         Changed --> Clean: update, or changes undone
-        Changed --> Unrelated: none of the original files left open
-        Unrelated --> Changed: an original file is reopened
+        Changed --> Unrelated: most original files replaced
+        Unrelated --> Changed: original files reopened
         Changed --> Conflict: saved list changed elsewhere
         Unrelated --> Conflict: saved list changed elsewhere
         Conflict --> Clean: confirmed update, or reload
@@ -50,18 +50,18 @@ stateDiagram-v2
     Active --> None: leave, delete, or deleted on another device
 ```
 
-Each device remembers the context name, the saved list as it was when loaded, and which of those files could not be opened. The four inner states are not stored. They are worked out when needed, taking the first match:
+Each device remembers the context name, the saved list as it was when loaded, and which of those files are not open for a reason other than the user closing them. The four inner states are not stored. They are worked out when needed, taking the first match:
 
 | Order | State | Condition |
 |---|---|---|
-| 1 | Clean | The open tabs are the files that were opened on load |
+| 1 | Clean | The open tabs are the files that were opened on load, or already match the saved list |
 | 2 | Conflict | The saved list differs from the one that was loaded |
-| 3 | Unrelated | None of the files opened on load are still open |
+| 3 | Unrelated | None of the files opened on load are still open, or fewer than half are and others were opened |
 | 4 | Changed | Anything else |
 
 ### Leaving a context
 
-This applies when auto-save is on. When it is off, the snapshot is still taken, but nothing is saved.
+This applies to switching and to `Restore previous tabs` when auto-save is on. When it is off, the snapshot is still taken, but nothing is saved. `Leave current context` never saves.
 
 ```mermaid
 flowchart TD
@@ -77,11 +77,21 @@ flowchart TD
 | Item | Decision | Reason |
 |---|---|---|
 | `Update current context` | Ask for confirmation in Conflict or Unrelated, and whenever the saved list changed elsewhere, even if Clean | It can overwrite the wrong thing just as auto-save can |
-| `Restore previous tabs` | Restore the tabs and the context state together, and swap the snapshot so that running it again goes back | Restoring only the tabs would make the next auto-save overwrite the wrong context |
+| `Restore previous tabs` | Restore the tabs, including views without a file, and the context state together. Swap the snapshot so that running it again goes back | Restoring only the tabs would make the next auto-save overwrite the wrong context |
 | Switching to the active context | Always reload it, without auto-saving first | It picks up edits from other devices, and the tabs can be restored |
+| Snapshot | One per device. A reload that closes nothing does not replace it | Pressing a hotkey twice must not lose the earlier tabs |
+| Files that are missing or cannot be shown | Keep them in the context when saving | They may not have synced yet, may come back, or may need a plugin that this device lacks. Only closing a tab removes a file |
+| Overwriting from the save dialog | Give the same warnings as `Update current context` if the name is the active context | It is the same risk |
+| Confirmation dialogs | Check again when confirmed, and ask again if the saved list has changed | The user agreed to replace what they were shown |
 | `Leave current context` | Keep the tabs and drop the link to the context | Allows work that belongs to no context |
 | Showing the active context | Status bar, desktop only | Shows where a save will go before it happens |
 | Renamed or moved files | Update the path in saved lists and in the remembered list | Otherwise a rename looks like a tab change |
+
+### Reading and writing
+
+- **Every write starts from the file on disk.** `data.json` is read again, the one change is applied to it, and the result is read back. Memory may be older than the file, and Obsidian does not report a failed write.
+- **A file that cannot be read is never written.** It is probably half-synced. The lists in memory stay in use, and saving fails with a notice until the file is readable.
+- **Only one operation runs at a time.** This covers switching, restoring, updating, saving and deleting. Renames and deletions of files that arrive meanwhile are applied afterwards.
 
 ## Alternatives considered
 
@@ -94,7 +104,8 @@ flowchart TD
 - Auto-save no longer overwrites a context with unrelated tabs or an outdated list.
 - Some switches skip saving, so users must notice the message and restore the tabs if they wanted to keep them. This affects anyone who routinely replaces every tab in a context.
 - Each device stores more state, and file renames must be tracked.
-- Edits made to the same context on two devices are not merged.
+- Edits made to the same context on two devices are not merged. Edits to different contexts both survive, unless a sync tool replaces the whole file.
+- A file deleted on purpose stays in its contexts until the user saves over them with `Save current context`.
 
 ## Out of scope
 
