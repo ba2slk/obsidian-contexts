@@ -45,6 +45,13 @@ export default class ContextsPlugin extends Plugin {
 
     }
 
+    // data.json changed on disk, usually through sync. Without a reload, the next
+    // save would write our stale list back over contexts from other devices.
+    async onExternalSettingsChange() {
+        await this.loadSettings();
+        this.refreshRibbonIcon();
+    }
+
     async loadSettings() {
         this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData() as Partial<ContextsPluginSettings>);
     }
