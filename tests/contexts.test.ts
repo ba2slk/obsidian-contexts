@@ -270,14 +270,17 @@ describe('plugin setup', () => {
     it('registers commands with stable ids that open their modal', async () => {
         const { plugin } = await loadPlugin(makeWorkspace([], []).app);
         const opened = plugin.commands.map((command: { id: string, callback: () => void }) => {
+            resetStubs();
             command.callback();
-            return [command.id, lastModal().constructor];
+            return [command.id, lastModal()?.constructor];
         });
 
         expect(opened).toEqual([
             ['save-context', SaveContextModal],
             // Without an active context there is nothing to update, so it asks for a name.
             ['update-current-context', SaveContextModal],
+            ['leave-current-context', undefined],
+            ['restore-previous-tabs', undefined],
             ['switch-context', SwitchContextModal],
             ['manage-context', ManageContextsModal]
         ]);
@@ -333,10 +336,11 @@ describe('quick save, auto-save and per-context commands', () => {
         const loaded = await loadPlugin(workspace.app, { savedContexts: contexts(), autoSaveOnSwitch: true });
 
         await runCommand(loaded.plugin, 'switch-to:A');
+        workspace.openTab('extra.md');
         loaded.plugin.saveData = async () => { throw new Error('disk full'); };
         await runCommand(loaded.plugin, 'switch-to:B');
 
-        expect(workspace.openPaths()).toEqual(['a.md']);
+        expect(workspace.openPaths()).toEqual(['a.md', 'extra.md']);
         expect(notices()).toContain('Could not auto-save "A". Switch cancelled.');
     });
 
@@ -359,7 +363,7 @@ describe('quick save, auto-save and per-context commands', () => {
         expect(workspace.openPaths()).toEqual(['late.md', 'a.md']);
     });
 
-    it('reloads the current context, unless auto-save is on', async () => {
+    it('reloads the current context, whether or not auto-save is on', async () => {
         for (const autoSaveOnSwitch of [true, false]) {
             const workspace = makeWorkspace(files, []);
             const loaded = await loadPlugin(workspace.app, { savedContexts: contexts(), autoSaveOnSwitch });
@@ -368,7 +372,8 @@ describe('quick save, auto-save and per-context commands', () => {
             workspace.openTab('extra.md');
             await runCommand(loaded.plugin, 'switch-to:A');
 
-            expect(workspace.openPaths()).toEqual(autoSaveOnSwitch ? ['a.md', 'extra.md'] : ['a.md']);
+            expect(workspace.openPaths()).toEqual(['a.md']);
+            expect(loaded.plugin.store.get('A').items).toEqual(['a.md']);
         }
     });
 
@@ -403,5 +408,196 @@ describe('quick save, auto-save and per-context commands', () => {
             .find((row: { name: string }) => row.name === 'Auto-save on switch').onToggle(true);
 
         expect(disk.data.autoSaveOnSwitch).toBe(true);
+    });
+});
+
+describe('checking the active context before saving', () => {
+    const files = ['a.md', 'b.md', 'c.md', 'x.md', 'dir/d.md'];
+    const setup = async (autoSaveOnSwitch = true, items = ['a.md', 'b.md']) => {
+        const workspace = makeWorkspace(files, []);
+        const loaded = await loadPlugin(workspace.app, {
+            savedContexts: [{ name: 'A', items }, { name: 'B', items: ['c.md'] }], autoSaveOnSwitch
+        });
+        await runCommand(loaded.plugin, 'switch-to:A');
+        const saved = (name: string) => loaded.plugin.store.get(name)?.items;
+        const editElsewhere = async (next: string[]) => {
+            loaded.disk.data = {
+                ...loaded.plugin.settings,
+                savedContexts: [{ name: 'A', items: next }, { name: 'B', items: ['c.md'] }]
+            };
+            await loaded.plugin.onExternalSettingsChange();
+        };
+        return { ...loaded, workspace, saved, editElsewhere, run: (id: string) => runCommand(loaded.plugin, id) };
+    };
+
+    it('does not auto-save tabs that share nothing with the context', async () => {
+        const h = await setup();
+        h.workspace.closeTabs();
+        h.workspace.openTab('x.md');
+
+        await h.run('switch-to:B');
+
+        expect(h.saved('A')).toEqual(['a.md', 'b.md']);
+        expect(h.workspace.openPaths()).toEqual(['c.md']);
+        expect(notices().some(text => text.startsWith('Did not auto-save "A"'))).toBe(true);
+    });
+
+    it('does not auto-save over a newer edit from another device', async () => {
+        const h = await setup();
+        h.workspace.openTab('x.md');
+        await h.editElsewhere(['a.md', 'c.md']);
+
+        await h.run('switch-to:B');
+
+        expect(h.saved('A')).toEqual(['a.md', 'c.md']);
+    });
+
+    it('leaves a newer edit alone, silently, when the tabs did not change', async () => {
+        const h = await setup();
+        await h.editElsewhere(['a.md', 'c.md']);
+
+        await h.run('switch-to:B');
+
+        expect(h.saved('A')).toEqual(['a.md', 'c.md']);
+        expect(notices().some(text => text.includes('auto-save'))).toBe(false);
+    });
+
+    it('does not write anything when leaving an unchanged context', async () => {
+        const h = await setup();
+        const saveData = vi.spyOn(h.plugin, 'saveData');
+
+        await h.run('switch-to:B');
+
+        expect(saveData).not.toHaveBeenCalled();
+    });
+
+    it('asks before updating over an edit made elsewhere, even with unchanged tabs', async () => {
+        const h = await setup();
+        await h.editElsewhere(['a.md', 'c.md']);
+
+        await h.run('update-current-context');
+        expect(h.saved('A')).toEqual(['a.md', 'c.md']);
+
+        await press('Save anyway');
+        expect(h.saved('A')).toEqual(['a.md', 'b.md']);
+
+        // The conflict is resolved, so the next update does not ask.
+        h.workspace.openTab('x.md');
+        await h.run('update-current-context');
+        expect(h.saved('A')).toEqual(['a.md', 'b.md', 'x.md']);
+    });
+
+    it('asks before updating with unrelated tabs', async () => {
+        const h = await setup();
+        h.workspace.closeTabs();
+        h.workspace.openTab('x.md');
+
+        await h.run('update-current-context');
+
+        expect(h.saved('A')).toEqual(['a.md', 'b.md']);
+        expect(lastModal()).toBeDefined();
+    });
+
+    it('keeps the old list in memory when writing it fails', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        const h = await setup();
+        h.workspace.openTab('x.md');
+        h.plugin.saveData = async () => { throw new Error('disk full'); };
+
+        await h.run('update-current-context');
+
+        expect(h.saved('A')).toEqual(['a.md', 'b.md']);
+        expect(h.plugin.store.getStatus(['a.md', 'b.md', 'x.md'])).toBe('changed');
+    });
+
+    it('restores the previous tabs together with their context', async () => {
+        const h = await setup();
+        h.workspace.closeTabs();
+        h.workspace.openTab('x.md');
+        await h.run('switch-to:B');
+
+        await h.run('restore-previous-tabs');
+        expect(h.workspace.openPaths()).toEqual(['x.md']);
+        expect(h.plugin.store.getActive().name).toBe('A');
+
+        // Running it again goes back to where the user came from.
+        await h.run('restore-previous-tabs');
+        expect(h.workspace.openPaths()).toEqual(['c.md']);
+        expect(h.plugin.store.getActive().name).toBe('B');
+        expect(h.saved('B')).toEqual(['c.md']);
+    });
+
+    it('does not drop a file that went missing before the tabs were restored', async () => {
+        const h = await setup();
+        await h.run('switch-to:B');
+        h.workspace.removeFile('b.md');
+        await h.run('restore-previous-tabs');
+        expect(h.workspace.openPaths()).toEqual(['a.md']);
+
+        h.workspace.openTab('x.md');
+        await h.run('switch-to:B');
+
+        expect(h.saved('A')).toEqual(['a.md', 'b.md', 'x.md']);
+    });
+
+    it('restores tabs that were never saved', async () => {
+        const workspace = makeWorkspace(files, ['x.md', 'c.md']);
+        const { plugin } = await loadPlugin(workspace.app, { savedContexts: [{ name: 'A', items: ['a.md'] }] });
+        await runCommand(plugin, 'restore-previous-tabs');
+        expect(notices()).toEqual(['No previous tabs to restore.']);
+
+        await runCommand(plugin, 'switch-to:A');
+        await runCommand(plugin, 'restore-previous-tabs');
+
+        expect(workspace.openPaths()).toEqual(['x.md', 'c.md']);
+        expect(plugin.store.getActive()).toBeUndefined();
+    });
+
+    it('leaves a context without touching the tabs or the saved list', async () => {
+        const h = await setup();
+        await h.run('leave-current-context');
+        h.workspace.openTab('x.md');
+        await h.run('switch-to:B');
+
+        expect(h.saved('A')).toEqual(['a.md', 'b.md']);
+        expect(notices()).toContain('Left "A". Your tabs stay open.');
+    });
+
+    it('shows the active context in the status bar', async () => {
+        const h = await setup();
+        const bar = h.plugin.statusBarEl;
+        expect([bar.text, bar.visible]).toEqual(['Context: A', true]);
+
+        await h.run('switch-to:B');
+        expect(bar.text).toBe('Context: B');
+
+        await h.plugin.deleteContext({ name: 'B', items: [] });
+        expect(bar.visible).toBe(false);
+    });
+
+    it('follows renamed files and folders everywhere', async () => {
+        const h = await setup(true, ['a.md', 'dir/d.md']);
+        h.workspace.rename('a.md', 'renamed.md');
+        h.workspace.rename('dir', 'moved');
+        await h.run('switch-to:B');
+
+        expect(h.disk.data.savedContexts[0].items).toEqual(['renamed.md', 'moved/d.md']);
+        expect(notices().some(text => text.includes('auto-save'))).toBe(false);
+
+        h.workspace.rename('renamed.md', 'again.md');
+        await h.run('restore-previous-tabs');
+        expect(h.workspace.openPaths()).toEqual(['again.md', 'moved/d.md']);
+        expect(h.plugin.store.getStatus(h.workspace.openPaths())).toBe('clean');
+    });
+
+    it('ignores local storage written by an older version', async () => {
+        const workspace = makeWorkspace(files, []);
+        workspace.app.saveLocalStorage('contexts:active', { name: 'A', unopened: [] });
+        workspace.app.saveLocalStorage('contexts:previous', 'nonsense');
+
+        const { plugin } = await loadPlugin(workspace.app, { savedContexts: [{ name: 'A', items: ['a.md'] }] });
+
+        expect(plugin.store.getActive()).toBeUndefined();
+        expect(plugin.getSnapshot()).toBeNull();
     });
 });

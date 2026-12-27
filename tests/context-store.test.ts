@@ -4,7 +4,9 @@ import { SavedContext } from '../src/types';
 
 function makeStore(initial: SavedContext[] = [], active: string | null = null, unopened: string[] = []) {
     let contexts = [...initial];
-    let pointer: ActiveState | null = active === null ? null : { name: active, unopened };
+    let pointer: ActiveState | null = active === null
+        ? null
+        : { name: active, loaded: initial.find(c => c.name === active)?.items ?? [], unopened };
 
     const persistence: ContextPersistence = {
         read: () => contexts,
@@ -168,5 +170,36 @@ describe('ContextStore.saveCapture', () => {
         await h.store.saveCapture('A', ['a']);
 
         expect(h.contexts()[0].items).toEqual(['a']);
+    });
+});
+
+describe('ContextStore.getStatus', () => {
+    const load = (unopened: string[] = []) => makeStore([{ name: 'A', items: ['a', 'b'] }], 'A', unopened);
+
+    it('compares the open tabs with the files opened on load', () => {
+        expect(load().store.getStatus(['a', 'b'])).toBe('clean');
+        expect(load(['b']).store.getStatus(['a'])).toBe('clean');
+        expect(load().store.getStatus(['b', 'a'])).toBe('changed');
+        expect(load().store.getStatus(['a', 'x'])).toBe('changed');
+        expect(load().store.getStatus(['x'])).toBe('unrelated');
+        expect(makeStore([{ name: 'A', items: ['a'] }]).store.getStatus(['a'])).toBe('none');
+    });
+
+    it('reports a conflict only when both sides changed', async () => {
+        const h = load();
+        await h.store.upsert('A', ['a', 'c']);
+
+        expect(h.store.changedElsewhere()).toBe(true);
+        expect(h.store.getStatus(['a', 'b'])).toBe('clean');
+        expect(h.store.getStatus(['a', 'x'])).toBe('conflict');
+        expect(h.store.getStatus(['x'])).toBe('conflict');
+    });
+
+    it('is clean again after saving, including with unopened files', async () => {
+        const h = load(['b']);
+        await h.store.saveCapture('A', ['a', 'x']);
+
+        expect(h.contexts()[0].items).toEqual(['a', 'b', 'x']);
+        expect(h.store.getStatus(['a', 'x'])).toBe('clean');
     });
 });

@@ -34,7 +34,7 @@ export class SaveContextModal extends Modal {
 
             const executeSave = async () => {
                 await this.plugin.store.upsert(contextName, items);
-                this.plugin.store.setActive(contextName);
+                this.plugin.store.setActive(contextName, items);
 
                 new Notice(`Context "${contextName}" saved with ${items.length} items.`);
                 this.close();

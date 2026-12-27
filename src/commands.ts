@@ -1,5 +1,5 @@
 import type ContextsPlugin from './main';
-import { switchToContext, updateCurrentContext } from './actions';
+import { leaveCurrentContext, restorePreviousTabs, switchToContext, updateCurrentContext } from './actions';
 import { SaveContextModal } from './modals/save-context-modal';
 import { SwitchContextModal } from './modals/switch-context-modal';
 import { ManageContextsModal } from './modals/manage-contexts-modal';
@@ -17,6 +17,18 @@ export function registerStaticCommands(plugin: ContextsPlugin): void {
         id: 'update-current-context',
         name: 'Update current context',
         callback: () => { void updateCurrentContext(plugin); }
+    });
+
+    plugin.addCommand({
+        id: 'leave-current-context',
+        name: 'Leave current context',
+        callback: () => { leaveCurrentContext(plugin); }
+    });
+
+    plugin.addCommand({
+        id: 'restore-previous-tabs',
+        name: 'Restore previous tabs',
+        callback: () => { void restorePreviousTabs(plugin); }
     });
 
     plugin.addCommand({

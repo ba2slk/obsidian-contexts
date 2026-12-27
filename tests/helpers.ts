@@ -36,6 +36,7 @@ export function makeWorkspace(files: string[], tabs: string[]) {
     let created = 0;
     let active: any = null;
     let failing: string | null = null;
+    let onRename: (file: any, oldPath: string) => void = () => undefined;
 
     const addLeaf = (path: string | null, deferred = false) => {
         const show = (file: any) => {
@@ -67,7 +68,10 @@ export function makeWorkspace(files: string[], tabs: string[]) {
         app: {
             loadLocalStorage: (key: string) => storage.get(key) ?? null,
             saveLocalStorage: (key: string, value: any) => { storage.set(key, structuredClone(value)); },
-            vault: { getAbstractFileByPath: (path: string) => vault.get(path) ?? null },
+            vault: {
+                getAbstractFileByPath: (path: string) => vault.get(path) ?? null,
+                on: (_event: string, listener: typeof onRename) => { onRename = listener; }
+            },
             workspace: {
                 iterateRootLeaves: (visit: (leaf: any) => void) => [...leaves].forEach(leaf => { visit(leaf); }),
                 getLeaf: () => { created++; return active = addLeaf(null); },
@@ -77,6 +81,19 @@ export function makeWorkspace(files: string[], tabs: string[]) {
         },
         addDeferredTab: (path: string) => { addLeaf(path, true); },
         addFile,
+        removeFile: (path: string) => { vault.delete(path); },
+        /** Rename a file or folder, which updates the paths of the files below it. */
+        rename: (from: string, to: string) => {
+            for (const [path, entry] of [...vault]) {
+                if (path === from || path.startsWith(`${from}/`)) {
+                    vault.delete(path);
+                    entry.path = to + path.slice(from.length);
+                    vault.set(entry.path, entry);
+                }
+            }
+            onRename(vault.get(to), from);
+        },
+        closeTabs: () => { leaves = []; active = null; },
         openTab: (path: string) => { active = addLeaf(path); },
         addEmptyTab: () => { addLeaf(null); },
         failToOpen: (path: string) => { failing = path; },

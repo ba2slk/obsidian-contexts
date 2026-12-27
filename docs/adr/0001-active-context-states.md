@@ -1,14 +1,14 @@
 # ADR 0001: Check the active context before saving to it
 
-- Status: Proposed, not implemented
+- Status: Accepted
 - Date: 2026-12-27
 - Issue: [#1 Save current context](https://github.com/ba2slk/obsidian-contexts/issues/1)
 
 ## Context
 
-Saving without a name prompt, auto-saving on switch, and per-context hotkeys all need to know which context the user is in. The first implementation remembers only the name of the last context saved or switched to, per device. It then overwrites that context without checking whether the tabs or the saved list have changed in the meantime.
+Saving without a name prompt, auto-saving on switch, and per-context hotkeys all need to know which context the user is in. The first version, which was never released, remembers only the name of the last context saved or switched to, per device. It overwrites that context without checking whether the tabs or the saved list have changed in the meantime.
 
-| Situation | Current result |
+| Situation | Result in that version |
 |---|---|
 | Replace every tab with unrelated files, then switch (auto-save on) | The context is overwritten with unrelated files |
 | Edit a context on one device, then leave it on another that still has the old tabs (auto-save on) | The old list overwrites the newer edit |
@@ -76,9 +76,9 @@ flowchart TD
 
 | Item | Decision | Reason |
 |---|---|---|
-| `Update current context` | Ask for confirmation only in Conflict or Unrelated | It can overwrite the wrong thing just as auto-save can |
-| `Restore previous tabs` | Restore the tabs and the context state together | Restoring only the tabs would make the next auto-save overwrite the wrong context |
-| Switching to the active context | Always reload it | It picks up edits from other devices, and the tabs can be restored |
+| `Update current context` | Ask for confirmation in Conflict or Unrelated, and whenever the saved list changed elsewhere, even if Clean | It can overwrite the wrong thing just as auto-save can |
+| `Restore previous tabs` | Restore the tabs and the context state together, and swap the snapshot so that running it again goes back | Restoring only the tabs would make the next auto-save overwrite the wrong context |
+| Switching to the active context | Always reload it, without auto-saving first | It picks up edits from other devices, and the tabs can be restored |
 | `Leave current context` | Keep the tabs and drop the link to the context | Allows work that belongs to no context |
 | Showing the active context | Status bar, desktop only | Shows where a save will go before it happens |
 | Renamed or moved files | Update the path in saved lists and in the remembered list | Otherwise a rename looks like a tab change |
@@ -92,13 +92,9 @@ flowchart TD
 ## Consequences
 
 - Auto-save no longer overwrites a context with unrelated tabs or an outdated list.
-- Some switches skip saving, so users must notice the message and save themselves if they wanted those tabs.
+- Some switches skip saving, so users must notice the message and restore the tabs if they wanted to keep them. This affects anyone who routinely replaces every tab in a context.
 - Each device stores more state, and file renames must be tracked.
 - Edits made to the same context on two devices are not merged.
-
-## Open question
-
-- Is skipping the save right for Unrelated? It would get in the way of anyone who routinely replaces every tab in a context.
 
 ## Out of scope
 

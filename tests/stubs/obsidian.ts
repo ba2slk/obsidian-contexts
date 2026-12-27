@@ -21,7 +21,9 @@ export class FakeEl {
     }
     createDiv(options?: { text?: string }) { return this.createEl('div', options); }
     createSpan(options?: { text?: string }) { return this.createEl('span', options); }
+    visible = true;
     addClass() {}
+    toggle(visible: boolean) { this.visible = visible; }
     setText(text: string) { this.text = text; }
     addEventListener(type: string, listener: (event: any) => void) {
         (this.listeners[type] ??= []).push(listener);
@@ -106,6 +108,8 @@ export class Plugin {
 
     constructor(public app: any) {}
     addRibbonIcon() { return { remove() {} }; }
+    addStatusBarItem() { return new FakeEl(); }
+    registerEvent() {}
     addSettingTab(tab: any) { this.settingTab = tab; }
     addCommand(command: any) { this.commands.push(command); }
     removeCommand(id: string) { this.commands = this.commands.filter(command => command.id !== id); }
@@ -121,4 +125,5 @@ export class TFile { path = ''; name = ''; }
 export class TFolder { path = ''; name = ''; parent: TFolder | null = null; children: (TFile | TFolder)[] = []; }
 export class FileView { file: TFile | null = null; getViewType() { return 'markdown'; } }
 
+export const Platform = { isMobile: false };
 export const normalizePath = (path: string) => path;
