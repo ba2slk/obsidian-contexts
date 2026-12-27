@@ -5,7 +5,7 @@ import { FileSelectorModal } from './file-selector-modal';
 
 export class ManageContextsModal extends Modal {
     plugin: ContextsPlugin;
-    newContextName: string = '';
+    newContextName = '';
     newContextItems: string[] = [];
     
     constructor(app: App, plugin: ContextsPlugin) {
