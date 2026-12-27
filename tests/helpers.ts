@@ -22,14 +22,16 @@ export function makeWorkspace(files: string[], tabs: string[]) {
         vault.set(path, entry);
         return entry;
     };
-    files.forEach(path => {
+    const addFile = (path: string) => {
         const folders = path.split('/').slice(0, -1);
         const parent = folders.reduce((above, _, depth) => {
             const folderPath = folders.slice(0, depth + 1).join('/');
             return vault.get(folderPath) ?? add(new (TFolder as any)(), folderPath, above);
         }, root);
         add(new (TFile as any)(), path, parent);
-    });
+    };
+    files.forEach(addFile);
+    const storage = new Map<string, any>();
     let leaves: any[] = [];
     let created = 0;
     let active: any = null;
@@ -63,6 +65,8 @@ export function makeWorkspace(files: string[], tabs: string[]) {
 
     return {
         app: {
+            loadLocalStorage: (key: string) => storage.get(key) ?? null,
+            saveLocalStorage: (key: string, value: any) => { storage.set(key, structuredClone(value)); },
             vault: { getAbstractFileByPath: (path: string) => vault.get(path) ?? null },
             workspace: {
                 iterateRootLeaves: (visit: (leaf: any) => void) => [...leaves].forEach(leaf => { visit(leaf); }),
@@ -72,6 +76,8 @@ export function makeWorkspace(files: string[], tabs: string[]) {
             }
         },
         addDeferredTab: (path: string) => { addLeaf(path, true); },
+        addFile,
+        openTab: (path: string) => { active = addLeaf(path); },
         addEmptyTab: () => { addLeaf(null); },
         failToOpen: (path: string) => { failing = path; },
         activePath: () => active?.view.file?.path ?? null,
@@ -91,6 +97,11 @@ export async function loadPlugin(app: any, data: any = null) {
 }
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+
+export async function runCommand(plugin: any, id: string) {
+    plugin.commands.find((command: any) => command.id === id).callback();
+    await settle();
+}
 
 export const lastModal = () => StubModal.opened[StubModal.opened.length - 1];
 

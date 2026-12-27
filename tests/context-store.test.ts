@@ -1,10 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { ContextStore, ContextPersistence, ActivePointer } from '../src/context-store';
+import { ContextStore, ContextPersistence, ActivePointer, ActiveState } from '../src/context-store';
 import { SavedContext } from '../src/types';
 
-function makeStore(initial: SavedContext[] = [], active: string | null = null) {
+function makeStore(initial: SavedContext[] = [], active: string | null = null, unopened: string[] = []) {
     let contexts = [...initial];
-    let pointer = active;
+    let pointer: ActiveState | null = active === null ? null : { name: active, unopened };
 
     const persistence: ContextPersistence = {
         read: () => contexts,
@@ -12,13 +12,14 @@ function makeStore(initial: SavedContext[] = [], active: string | null = null) {
     };
     const activePointer: ActivePointer = {
         get: () => pointer,
-        set: (name) => { pointer = name; }
+        set: (state) => { pointer = state; }
     };
 
     return {
         store: new ContextStore(persistence, activePointer),
         contexts: () => contexts,
-        pointer: () => pointer
+        pointer: () => pointer?.name ?? null,
+        unopened: () => pointer?.unopened
     };
 }
 
@@ -123,11 +124,11 @@ describe('ContextStore active pointer', () => {
     });
 });
 
-describe('ContextStore.autoSave', () => {
+describe('ContextStore.saveCapture', () => {
     it('writes the items and reports success', async () => {
         const h = makeStore([{ name: 'A', items: ['a.md'] }], 'A');
 
-        const saved = await h.store.autoSave('A', ['x.md', 'y.md']);
+        const saved = await h.store.saveCapture('A', ['x.md', 'y.md']);
 
         expect(saved).toBe(true);
         expect(h.contexts()).toEqual([{ name: 'A', items: ['x.md', 'y.md'] }]);
@@ -136,7 +137,7 @@ describe('ContextStore.autoSave', () => {
     it('refuses to overwrite a context with an empty capture', async () => {
         const h = makeStore([{ name: 'A', items: ['a.md'] }], 'A');
 
-        const saved = await h.store.autoSave('A', []);
+        const saved = await h.store.saveCapture('A', []);
 
         expect(saved).toBe(false);
         expect(h.contexts()).toEqual([{ name: 'A', items: ['a.md'] }]);
@@ -145,9 +146,27 @@ describe('ContextStore.autoSave', () => {
     it('refuses to write to a context that no longer exists', async () => {
         const h = makeStore([{ name: 'A', items: ['a.md'] }], 'A');
 
-        const saved = await h.store.autoSave('gone', ['x.md']);
+        const saved = await h.store.saveCapture('gone', ['x.md']);
 
         expect(saved).toBe(false);
         expect(h.contexts()).toEqual([{ name: 'A', items: ['a.md'] }]);
+    });
+
+    it('keeps files that never opened on this device, in their original place', async () => {
+        const h = makeStore([{ name: 'A', items: ['a', 'late', 'b', 'closed'] }], 'A', ['late']);
+
+        await h.store.saveCapture('A', ['a', 'b', 'new']);
+
+        expect(h.contexts()[0].items).toEqual(['a', 'late', 'b', 'new']);
+        expect(h.unopened()).toEqual(['late']);
+    });
+
+    it('treats a file as closable once it has been open', async () => {
+        const h = makeStore([{ name: 'A', items: ['a', 'late'] }], 'A', ['late']);
+
+        await h.store.saveCapture('A', ['a', 'late']);
+        await h.store.saveCapture('A', ['a']);
+
+        expect(h.contexts()[0].items).toEqual(['a']);
     });
 });

@@ -108,6 +108,7 @@ export class Plugin {
     addRibbonIcon() { return { remove() {} }; }
     addSettingTab(tab: any) { this.settingTab = tab; }
     addCommand(command: any) { this.commands.push(command); }
+    removeCommand(id: string) { this.commands = this.commands.filter(command => command.id !== id); }
     async loadData(): Promise<any> { return null; }
     async saveData(_data: any): Promise<void> {}
 }

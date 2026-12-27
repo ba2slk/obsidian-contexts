@@ -15,14 +15,17 @@ export async function switchToContext(plugin: ContextsPlugin, target: SavedConte
     try {
         const active = plugin.store.getActive();
 
-        if (active && active.name === target.name) {
-            new Notice(`Already in "${target.name}".`);
-            return false;
-        }
+        if (plugin.settings.autoSaveOnSwitch && active) {
+            // Reloading would discard the tabs that auto-save is meant to keep.
+            if (active.name === target.name) {
+                new Notice(`Already in "${target.name}".`);
+                return false;
+            }
 
-        // Save before applying: applying closes the tabs we are reading.
-        if (plugin.settings.autoSaveOnSwitch && active && !await autoSave(plugin, active)) {
-            return false;
+            // Save before applying: applying closes the tabs we are reading.
+            if (!await autoSave(plugin, active)) {
+                return false;
+            }
         }
 
         const { opened, missing } = await applyContext(plugin.app, target);
@@ -32,7 +35,7 @@ export async function switchToContext(plugin: ContextsPlugin, target: SavedConte
             return false;
         }
 
-        plugin.store.setActive(target.name);
+        plugin.store.setActive(target.name, missing);
 
         new Notice(missing.length > 0
             ? `Switched to "${target.name}" — ${describeMissing(missing.length)}.`
@@ -50,7 +53,7 @@ export async function switchToContext(plugin: ContextsPlugin, target: SavedConte
 /** Save the open tabs to the outgoing context. Returns whether switching may go on. */
 async function autoSave(plugin: ContextsPlugin, active: SavedContext): Promise<boolean> {
     try {
-        const saved = await plugin.store.autoSave(active.name, captureOpenFiles(plugin.app));
+        const saved = await plugin.store.saveCapture(active.name, captureOpenFiles(plugin.app));
         if (!saved) {
             new Notice(`Nothing to auto-save — "${active.name}" left unchanged.`);
         }
@@ -63,6 +66,11 @@ async function autoSave(plugin: ContextsPlugin, active: SavedContext): Promise<b
 }
 
 export async function updateCurrentContext(plugin: ContextsPlugin): Promise<void> {
+    // Mid-switch, the open tabs belong to two contexts at once.
+    if (plugin.isSwitching) {
+        return;
+    }
+
     const active = plugin.store.getActive();
 
     // No active context yet, so there is nothing to update. Fall through to the
@@ -80,7 +88,7 @@ export async function updateCurrentContext(plugin: ContextsPlugin): Promise<void
     }
 
     try {
-        await plugin.store.upsert(active.name, items);
+        await plugin.store.saveCapture(active.name, items);
     } catch (error) {
         console.error('Contexts: could not update context', error);
         new Notice(`Could not update "${active.name}".`);

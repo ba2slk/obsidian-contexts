@@ -32,9 +32,13 @@ Contexts supports **all file types** including **PDFs, Canvases, Images, and Mar
 2. Select a context from the list and click **Switch**.
 3. Your current tabs will close, and the saved context will load instantly.
 
+Switching to the context you are already in reloads its saved tabs, unless **Auto-save on switch** is enabled.
+
 ### 3. Updating the Current Context
 1. Run the command `Contexts: Update current context`.
 2. Your open tabs overwrite the context you are currently in. No prompt, no name to type.
+
+Files that could not be opened on this device, for example because they have not synced yet, stay in the context. To drop them, save over the context with `Contexts: Save current context`.
 
 If you have not saved or switched to a context yet, this opens the normal save dialog instead.
 

@@ -2,7 +2,7 @@ import { Plugin, Notice } from 'obsidian';
 import { ContextsPluginSettings, DEFAULT_SETTINGS, SavedContext } from './types';
 import { ContextsSettingTab } from './settings';
 import { SaveContextModal } from './modals/save-context-modal';
-import { ContextStore } from './context-store';
+import { ActiveState, ContextStore } from './context-store';
 import { registerStaticCommands, refreshContextCommands } from './commands';
 
 const ACTIVE_CONTEXT_KEY = 'contexts:active';
@@ -27,8 +27,8 @@ export default class ContextsPlugin extends Plugin {
                 }
             },
             {
-                get: () => this.app.loadLocalStorage(ACTIVE_CONTEXT_KEY) as string | null,
-                set: (name) => { this.app.saveLocalStorage(ACTIVE_CONTEXT_KEY, name); }
+                get: () => this.app.loadLocalStorage(ACTIVE_CONTEXT_KEY) as ActiveState | null,
+                set: (state) => { this.app.saveLocalStorage(ACTIVE_CONTEXT_KEY, state); }
             }
         );
 
@@ -54,6 +54,10 @@ export default class ContextsPlugin extends Plugin {
 
     async loadSettings() {
         this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData() as Partial<ContextsPluginSettings>);
+        // A damaged data.json must not stop the plugin from loading.
+        if (!Array.isArray(this.settings.savedContexts)) {
+            this.settings.savedContexts = [];
+        }
     }
 
     async saveSettings() {

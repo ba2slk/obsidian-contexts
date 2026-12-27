@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SaveContextModal } from '../src/modals/save-context-modal';
 import { ManageContextsModal } from '../src/modals/manage-contexts-modal';
 import { SwitchContextModal } from '../src/modals/switch-context-modal';
-import { lastModal, loadPlugin, makeWorkspace, notices, press, pressEnter, resetStubs, typeName } from './helpers';
+import { lastModal, loadPlugin, makeWorkspace, notices, press, pressEnter, runCommand, resetStubs, typeName } from './helpers';
 
 type Loaded = Awaited<ReturnType<typeof loadPlugin>>;
 
@@ -159,7 +159,7 @@ describe('switching contexts', () => {
         await press('Switch', 'Work');
 
         expect(workspace.openPaths()).toEqual(['x.md']);
-        expect(notices()).toContain('No valid files found in context "Work"');
+        expect(notices()).toContain('No valid files found in context "Work".');
     });
 
     it('deletes only the chosen context', async () => {
@@ -261,6 +261,12 @@ describe('managing contexts', () => {
 
 describe('plugin setup', () => {
     // Users' hotkeys are bound to these ids, so renaming one breaks them.
+    it('loads despite a damaged data.json', async () => {
+        const { plugin } = await loadPlugin(makeWorkspace([], []).app, { savedContexts: null });
+
+        expect(plugin.settings.savedContexts).toEqual([]);
+    });
+
     it('registers commands with stable ids that open their modal', async () => {
         const { plugin } = await loadPlugin(makeWorkspace([], []).app);
         const opened = plugin.commands.map((command: { id: string, callback: () => void }) => {
@@ -270,6 +276,8 @@ describe('plugin setup', () => {
 
         expect(opened).toEqual([
             ['save-context', SaveContextModal],
+            // Without an active context there is nothing to update, so it asks for a name.
+            ['update-current-context', SaveContextModal],
             ['switch-context', SwitchContextModal],
             ['manage-context', ManageContextsModal]
         ]);
@@ -284,5 +292,116 @@ describe('plugin setup', () => {
 
         expect(disk.data.showRibbonIcon).toBe(false);
         expect(plugin.ribbonIconEl).toBeNull();
+    });
+});
+
+describe('quick save, auto-save and per-context commands', () => {
+    const contexts = () => [{ name: 'A', items: ['a.md'] }, { name: 'B', items: ['b.md'] }];
+    const files = ['a.md', 'b.md', 'extra.md'];
+    const itemsOf = ({ disk }: Loaded, name: string) =>
+        disk.data.savedContexts.find((c: { name: string }) => c.name === name).items;
+
+    it('updates the current context with the open tabs', async () => {
+        const workspace = makeWorkspace(files, []);
+        const loaded = await loadPlugin(workspace.app, { savedContexts: contexts() });
+
+        await runCommand(loaded.plugin, 'switch-to:A');
+        workspace.openTab('extra.md');
+        await runCommand(loaded.plugin, 'update-current-context');
+
+        expect(itemsOf(loaded, 'A')).toEqual(['a.md', 'extra.md']);
+        expect(itemsOf(loaded, 'B')).toEqual(['b.md']);
+    });
+
+    it('saves the outgoing context only when auto-save is on', async () => {
+        for (const autoSaveOnSwitch of [true, false]) {
+            const workspace = makeWorkspace(files, []);
+            const loaded = await loadPlugin(workspace.app, { savedContexts: contexts(), autoSaveOnSwitch });
+
+            await runCommand(loaded.plugin, 'switch-to:A');
+            workspace.openTab('extra.md');
+            await runCommand(loaded.plugin, 'switch-to:B');
+
+            expect(workspace.openPaths()).toEqual(['b.md']);
+            expect(loaded.plugin.store.get('A').items).toEqual(autoSaveOnSwitch ? ['a.md', 'extra.md'] : ['a.md']);
+        }
+    });
+
+    it('cancels the switch when auto-save fails', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        const workspace = makeWorkspace(files, []);
+        const loaded = await loadPlugin(workspace.app, { savedContexts: contexts(), autoSaveOnSwitch: true });
+
+        await runCommand(loaded.plugin, 'switch-to:A');
+        loaded.plugin.saveData = async () => { throw new Error('disk full'); };
+        await runCommand(loaded.plugin, 'switch-to:B');
+
+        expect(workspace.openPaths()).toEqual(['a.md']);
+        expect(notices()).toContain('Could not auto-save "A". Switch cancelled.');
+    });
+
+    it('does not drop files that had not synced yet, even if they arrive later', async () => {
+        const workspace = makeWorkspace(['a.md', 'b.md'], []);
+        const loaded = await loadPlugin(workspace.app, {
+            savedContexts: [{ name: 'A', items: ['late.md', 'a.md'] }, { name: 'B', items: ['b.md'] }],
+            autoSaveOnSwitch: true
+        });
+
+        await runCommand(loaded.plugin, 'switch-to:A');
+        await runCommand(loaded.plugin, 'update-current-context');
+        expect(itemsOf(loaded, 'A')).toEqual(['late.md', 'a.md']);
+
+        workspace.addFile('late.md');
+        await runCommand(loaded.plugin, 'switch-to:B');
+        expect(itemsOf(loaded, 'A')).toEqual(['late.md', 'a.md']);
+
+        await runCommand(loaded.plugin, 'switch-to:A');
+        expect(workspace.openPaths()).toEqual(['late.md', 'a.md']);
+    });
+
+    it('reloads the current context, unless auto-save is on', async () => {
+        for (const autoSaveOnSwitch of [true, false]) {
+            const workspace = makeWorkspace(files, []);
+            const loaded = await loadPlugin(workspace.app, { savedContexts: contexts(), autoSaveOnSwitch });
+
+            await runCommand(loaded.plugin, 'switch-to:A');
+            workspace.openTab('extra.md');
+            await runCommand(loaded.plugin, 'switch-to:A');
+
+            expect(workspace.openPaths()).toEqual(autoSaveOnSwitch ? ['a.md', 'extra.md'] : ['a.md']);
+        }
+    });
+
+    it('does not update a context while a switch is running', async () => {
+        const workspace = makeWorkspace(files, []);
+        const loaded = await loadPlugin(workspace.app, { savedContexts: contexts() });
+        await runCommand(loaded.plugin, 'switch-to:A');
+
+        await Promise.all([
+            runCommand(loaded.plugin, 'switch-to:B'),
+            runCommand(loaded.plugin, 'update-current-context')
+        ]);
+
+        expect(loaded.plugin.store.get('A').items).toEqual(['a.md']);
+    });
+
+    it('follows contexts added and removed on another device', async () => {
+        const loaded = await loadPlugin(makeWorkspace(files, []).app, { savedContexts: contexts() });
+
+        loaded.disk.data = { savedContexts: [{ name: 'Phone', items: ['a.md'] }] };
+        await loaded.plugin.onExternalSettingsChange();
+
+        const ids = loaded.plugin.commands.map((command: { id: string }) => command.id);
+        expect(ids.filter((id: string) => id.startsWith('switch-to:'))).toEqual(['switch-to:Phone']);
+    });
+
+    it('stores the auto-save setting', async () => {
+        const { plugin, disk } = await loadPlugin(makeWorkspace([], []).app);
+
+        plugin.settingTab.display();
+        await plugin.settingTab.containerEl.children
+            .find((row: { name: string }) => row.name === 'Auto-save on switch').onToggle(true);
+
+        expect(disk.data.autoSaveOnSwitch).toBe(true);
     });
 });
