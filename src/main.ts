@@ -8,6 +8,7 @@ import { ManageContextsModal } from './modals/manage-contexts-modal';
 export default class ContextsPlugin extends Plugin {
     settings: ContextsPluginSettings;
     ribbonIconEl: HTMLElement | null = null;
+    isSwitching = false;
 
     async onload() {
         await this.loadSettings();

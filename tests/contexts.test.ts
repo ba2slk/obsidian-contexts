@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SaveContextModal } from '../src/modals/save-context-modal';
 import { ManageContextsModal } from '../src/modals/manage-contexts-modal';
 import { SwitchContextModal } from '../src/modals/switch-context-modal';
@@ -15,6 +15,7 @@ async function save({ plugin }: Loaded, name: string) {
 const names = ({ disk }: Loaded) => disk.data.savedContexts.map((c: { name: string }) => c.name);
 
 beforeEach(resetStubs);
+afterEach(() => { vi.restoreAllMocks(); });
 
 describe('saving a context', () => {
     it('stores the open tabs in order', async () => {
@@ -101,6 +102,53 @@ describe('switching contexts', () => {
 
         expect(workspace.openPaths()).toEqual(['a.md']);
         expect(workspace.createdTabs()).toBe(0);
+    });
+
+    it('ignores repeated clicks while a switch is running', async () => {
+        const workspace = makeWorkspace(['x.md', 'a.md', 'b.md', 'c.md'], ['x.md']);
+        const loaded = await loadPlugin(workspace.app, {
+            savedContexts: [{ name: 'Work', items: ['a.md', 'b.md'] }, { name: 'Other', items: ['c.md'] }]
+        });
+
+        open(loaded);
+        await Promise.all([press('Switch', 'Work'), press('Switch', 'Work'), press('Switch', 'Other')]);
+        expect(workspace.openPaths()).toEqual(['a.md', 'b.md']);
+
+        // The guard must be released afterwards.
+        open(loaded);
+        await press('Switch', 'Other');
+        expect(workspace.openPaths()).toEqual(['c.md']);
+    });
+
+    it('restores the previous tabs and tells the user when a file fails to open', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        const workspace = makeWorkspace(['x.md', 'y.md', 'a.md', 'b.md'], ['x.md', 'y.md']);
+        workspace.failToOpen('b.md');
+        const loaded = await loadPlugin(workspace.app, {
+            savedContexts: [{ name: 'Broken', items: ['a.md', 'b.md'] }, { name: 'Fine', items: ['a.md'] }]
+        });
+
+        open(loaded);
+        await press('Switch', 'Broken');
+        expect(workspace.openPaths()).toEqual(['x.md', 'y.md']);
+        expect(workspace.activePath()).toBe('y.md');
+        expect(notices()).toEqual(['Could not switch to "Broken". Your tabs were left as they were.']);
+
+        await press('Switch', 'Fine');
+        expect(workspace.openPaths()).toEqual(['a.md']);
+    });
+
+    it('returns a reused empty tab to empty when a file fails to open', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        const workspace = makeWorkspace(['a.md', 'b.md'], []);
+        workspace.addEmptyTab();
+        workspace.failToOpen('b.md');
+        const loaded = await loadPlugin(workspace.app, { savedContexts: [{ name: 'Broken', items: ['a.md', 'b.md'] }] });
+
+        open(loaded);
+        await press('Switch', 'Broken');
+
+        expect(workspace.openPaths()).toEqual([null]);
     });
 
     it('keeps the current tabs when every saved file is missing', async () => {

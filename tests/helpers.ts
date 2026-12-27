@@ -32,6 +32,8 @@ export function makeWorkspace(files: string[], tabs: string[]) {
     });
     let leaves: any[] = [];
     let created = 0;
+    let active: any = null;
+    let failing: string | null = null;
 
     const addLeaf = (path: string | null, deferred = false) => {
         const show = (file: any) => {
@@ -46,24 +48,33 @@ export function makeWorkspace(files: string[], tabs: string[]) {
                 ? show(vault.get(path))
                 : { getViewType: () => path ? 'markdown' : 'empty' },
             getViewState: () => ({ type: 'markdown', state: { file: path } }),
-            openFile: async (file: any) => { leaf.view = show(file); },
+            openFile: async (file: any) => {
+                await Promise.resolve();
+                if (file.path === failing) throw new Error(`cannot open ${file.path}`);
+                leaf.view = show(file);
+            },
+            setViewState: async (state: any) => { leaf.view = { getViewType: () => state.type }; },
             detach: () => { leaves = leaves.filter(other => other !== leaf); }
         };
         leaves.push(leaf);
         return leaf;
     };
-    tabs.forEach(path => addLeaf(path));
+    tabs.forEach(path => { active = addLeaf(path); });
 
     return {
         app: {
             vault: { getAbstractFileByPath: (path: string) => vault.get(path) ?? null },
             workspace: {
                 iterateRootLeaves: (visit: (leaf: any) => void) => [...leaves].forEach(leaf => { visit(leaf); }),
-                getLeaf: () => { created++; return addLeaf(null); }
+                getLeaf: () => { created++; return active = addLeaf(null); },
+                getMostRecentLeaf: () => active,
+                setActiveLeaf: (leaf: any) => { active = leaf; }
             }
         },
         addDeferredTab: (path: string) => { addLeaf(path, true); },
         addEmptyTab: () => { addLeaf(null); },
+        failToOpen: (path: string) => { failing = path; },
+        activePath: () => active?.view.file?.path ?? null,
         createdTabs: () => created,
         openPaths: () => leaves.map(leaf => leaf.view.file?.path ?? null)
     };
