@@ -1,0 +1,103 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { FileView, TFile, TFolder, Modal, Notice } from 'obsidian';
+import ContextsPlugin from '../src/main';
+
+const StubModal = Modal as any;
+
+export function resetStubs() {
+    StubModal.opened = [];
+    (Notice as any).messages = [];
+}
+
+export const notices = (): string[] => (Notice as any).messages;
+
+/** A fake workspace whose vault contains `files` and whose open tabs are `tabs`. */
+export function makeWorkspace(files: string[], tabs: string[]) {
+    const root = new (TFolder as any)();
+    root.path = '/';
+    const vault = new Map<string, any>([['/', root]]);
+    const add = (entry: any, path: string, parent: any) => {
+        Object.assign(entry, { path, name: path.split('/').pop(), parent });
+        parent.children.push(entry);
+        vault.set(path, entry);
+        return entry;
+    };
+    files.forEach(path => {
+        const folders = path.split('/').slice(0, -1);
+        const parent = folders.reduce((above, _, depth) => {
+            const folderPath = folders.slice(0, depth + 1).join('/');
+            return vault.get(folderPath) ?? add(new (TFolder as any)(), folderPath, above);
+        }, root);
+        add(new (TFile as any)(), path, parent);
+    });
+    let leaves: any[] = [];
+    let created = 0;
+
+    const addLeaf = (path: string | null, deferred = false) => {
+        const show = (file: any) => {
+            const view = new (FileView as any)();
+            view.file = file;
+            return view;
+        };
+        const leaf: any = {
+            isDeferred: deferred,
+            // A deferred leaf holds a placeholder that is not a FileView.
+            view: path && !deferred
+                ? show(vault.get(path))
+                : { getViewType: () => path ? 'markdown' : 'empty' },
+            getViewState: () => ({ type: 'markdown', state: { file: path } }),
+            openFile: async (file: any) => { leaf.view = show(file); },
+            detach: () => { leaves = leaves.filter(other => other !== leaf); }
+        };
+        leaves.push(leaf);
+        return leaf;
+    };
+    tabs.forEach(path => addLeaf(path));
+
+    return {
+        app: {
+            vault: { getAbstractFileByPath: (path: string) => vault.get(path) ?? null },
+            workspace: {
+                iterateRootLeaves: (visit: (leaf: any) => void) => [...leaves].forEach(leaf => { visit(leaf); }),
+                getLeaf: () => { created++; return addLeaf(null); }
+            }
+        },
+        addDeferredTab: (path: string) => { addLeaf(path, true); },
+        addEmptyTab: () => { addLeaf(null); },
+        createdTabs: () => created,
+        openPaths: () => leaves.map(leaf => leaf.view.file?.path ?? null)
+    };
+}
+
+/** The real plugin, loaded with an in-memory data.json that tests can edit. */
+export async function loadPlugin(app: any, data: any = null) {
+    const plugin: any = new (ContextsPlugin as any)(app);
+    const disk = { data };
+    plugin.loadData = async () => structuredClone(disk.data);
+    plugin.saveData = async (next: any) => { disk.data = structuredClone(next); };
+    await plugin.onload();
+    return { plugin, disk };
+}
+
+const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+
+export const lastModal = () => StubModal.opened[StubModal.opened.length - 1];
+
+export function typeName(name: string) {
+    lastModal().contentEl.children.find((row: any) => row.name === 'Context name').onInput(name);
+}
+
+export async function pressEnter() {
+    const input = lastModal().contentEl.children.find((row: any) => row.name === 'Context name').children[0];
+    input.trigger('keydown', { key: 'Enter', preventDefault: () => undefined });
+    await settle();
+}
+
+/** Press a button in the newest modal, optionally only within the row named `row`. */
+export async function press(text: string, row?: string) {
+    const root = row === undefined
+        ? lastModal().contentEl
+        : lastModal().contentEl.children.find((child: any) => child.name === row);
+    root.flatten().find((el: any) => el.text === text).trigger('click');
+    await settle();
+}
