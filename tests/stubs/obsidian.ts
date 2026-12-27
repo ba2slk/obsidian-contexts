@@ -22,7 +22,11 @@ export class FakeEl {
     createDiv(options?: { text?: string }) { return this.createEl('div', options); }
     createSpan(options?: { text?: string }) { return this.createEl('span', options); }
     visible = true;
-    addClass() {}
+    classes = new Set<string>();
+    get textContent(): string { return this.text + this.children.map(child => child.textContent).join(''); }
+    addClass(...names: string[]) { names.forEach(name => this.classes.add(name)); }
+    removeClass(name: string) { this.classes.delete(name); }
+    toggleClass(name: string, on: boolean) { if (on) this.addClass(name); else this.removeClass(name); }
     toggle(visible: boolean) { this.visible = visible; }
     setText(text: string) { this.text = text; }
     addEventListener(type: string, listener: (event: any) => void) {

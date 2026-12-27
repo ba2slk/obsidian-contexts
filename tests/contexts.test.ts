@@ -574,16 +574,61 @@ describe('checking the active context before saving', () => {
         expect(notices()).toContain('Left "A". Your tabs stay open.');
     });
 
-    it('shows the active context in the status bar', async () => {
+    it('shows whether the user is in a context, and which one', async () => {
         const h = await setup();
         const bar = h.plugin.statusBarEl;
-        expect([bar.text, bar.visible]).toEqual(['Context: A', true]);
+        const line = h.workspace.app.workspace.containerEl;
+        const shown = () => [
+            bar.textContent, bar.classes.has('contexts-is-active'), line.classes.has('contexts-is-active')
+        ];
+        expect(shown()).toEqual(['Context: A', true, true]);
 
         await h.run('switch-to:B');
-        expect(bar.text).toBe('Context: B');
+        expect(shown()).toEqual(['Context: B', true, true]);
 
-        await h.plugin.deleteContext({ name: 'B', items: [] });
-        expect(bar.visible).toBe(false);
+        await h.run('leave-current-context');
+        expect(shown()).toEqual(['No context', false, false]);
+
+        await h.run('restore-previous-tabs');
+        expect(shown()).toEqual(['Context: A', true, true]);
+
+        await h.plugin.deleteContext({ name: 'A', items: [] });
+        expect(shown()).toEqual(['No context', false, false]);
+        expect(bar.visible).toBe(true);
+    });
+
+    it('shows no indicator to someone without saved contexts', async () => {
+        const { plugin } = await loadPlugin(makeWorkspace([], []).app);
+
+        expect(plugin.statusBarEl.visible).toBe(false);
+    });
+
+    it('replaces the badge only when the context changes', async () => {
+        const h = await setup();
+        const badge = h.plugin.statusBarEl.children[0];
+
+        await h.run('update-current-context');
+        expect(h.plugin.statusBarEl.children[0]).toBe(badge);
+    });
+
+    it('can turn the line off, and removes it with the plugin', async () => {
+        const h = await setup();
+        const line = h.workspace.app.workspace.containerEl;
+
+        await h.plugin.updateSettings((s: object) => ({ ...s, highlightActiveContext: false }));
+        expect(line.classes.size).toBe(0);
+        expect(h.plugin.statusBarEl.textContent).toBe('Context: A');
+
+        await h.plugin.updateSettings((s: object) => ({ ...s, highlightActiveContext: true }));
+        h.plugin.onunload();
+        expect(line.classes.size).toBe(0);
+    });
+
+    it('opens the switch dialog from the status bar', async () => {
+        const h = await setup();
+        h.plugin.statusBarEl.trigger('click');
+
+        expect(lastModal()).toBeInstanceOf(SwitchContextModal);
     });
 
     it('follows renamed files and folders everywhere', async () => {

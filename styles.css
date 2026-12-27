@@ -39,3 +39,55 @@
 .contexts-back-button {
     font-weight: bold;
 }
+/* Active context: a filled badge and a line above the editor while in a context,
+   an outlined badge otherwise */
+.contexts-badge {
+    padding: 1px 8px;
+    line-height: 1.5;
+    border: 1px solid var(--background-modifier-border-hover);
+    border-radius: 10px;
+    max-width: 24em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    animation: contexts-changed 700ms ease-out;
+}
+
+.contexts-is-active > .contexts-badge {
+    background-color: var(--interactive-accent);
+    border-color: var(--interactive-accent);
+    color: var(--text-on-accent);
+    font-weight: var(--font-semibold);
+}
+
+.workspace.contexts-is-active .workspace-split.mod-root {
+    position: relative;
+}
+
+.workspace.contexts-is-active .workspace-split.mod-root::after {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto;
+    height: 3px;
+    background-color: var(--interactive-accent);
+    pointer-events: none;
+    z-index: var(--layer-cover);
+    animation: contexts-enter 350ms ease-out;
+}
+
+@keyframes contexts-changed {
+    from { box-shadow: 0 0 0 0 var(--interactive-accent); }
+    40% { box-shadow: 0 0 0 5px var(--interactive-accent); }
+    to { box-shadow: 0 0 0 5px transparent; }
+}
+
+@keyframes contexts-enter {
+    from { transform: scaleX(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .contexts-badge,
+    .workspace.contexts-is-active .workspace-split.mod-root::after {
+        animation: none;
+    }
+}

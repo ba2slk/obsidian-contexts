@@ -37,9 +37,10 @@ window.contextsE2E = { done: false, results: [] };
     const readData = () => JSON.parse(fs.readFileSync(dataFile, 'utf8'));
     const saved = name => readData().savedContexts.find(context => context.name === name)?.items.map(withoutFolder);
     const modal = () => [...document.querySelectorAll('.modal')].pop();
+    /** What the badge says, or null outside any context. */
     const statusBar = () => {
-        const el = plugin().statusBarEl;
-        return el && getComputedStyle(el).display !== 'none' ? el.textContent : null;
+        const text = plugin().statusBarEl?.textContent;
+        return text === 'No context' ? null : text;
     };
 
     /** Notices shown since the last command. */

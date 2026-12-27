@@ -2,6 +2,7 @@ import { Plugin, Notice, Platform, TFile } from 'obsidian';
 import { ContextsPluginSettings, DEFAULT_SETTINGS, SavedContext } from './types';
 import { ContextsSettingTab } from './settings';
 import { SaveContextModal } from './modals/save-context-modal';
+import { SwitchContextModal } from './modals/switch-context-modal';
 import { deleteContext, TabSnapshot } from './actions';
 import { ActiveState, ContextStore, renamedPath, renameInState } from './context-store';
 import { registerStaticCommands, refreshContextCommands } from './commands';
@@ -57,7 +58,7 @@ export default class ContextsPlugin extends Plugin {
                 get: () => asActiveState(this.app.loadLocalStorage(ACTIVE_CONTEXT_KEY)),
                 set: (state) => {
                     this.app.saveLocalStorage(ACTIVE_CONTEXT_KEY, state);
-                    this.refreshStatusBar();
+                    this.refreshIndicator();
                 }
             },
             path => this.app.vault.getAbstractFileByPath(path) instanceof TFile
@@ -69,6 +70,8 @@ export default class ContextsPlugin extends Plugin {
         // Obsidian mobile has no status bar.
         if (!Platform.isMobile) {
             this.statusBarEl = this.addStatusBarItem();
+            this.statusBarEl.addClass('contexts-status', 'mod-clickable');
+            this.statusBarEl.addEventListener('click', () => { new SwitchContextModal(this.app, this).open(); });
         }
         this.refresh();
 
@@ -82,7 +85,7 @@ export default class ContextsPlugin extends Plugin {
     }
 
     onunload() {
-
+        this.app.workspace.containerEl.removeClass('contexts-is-active');
     }
 
     // data.json changed on disk, usually through sync.
@@ -142,13 +145,33 @@ export default class ContextsPlugin extends Plugin {
     refresh() {
         this.refreshRibbonIcon();
         refreshContextCommands(this);
-        this.refreshStatusBar();
+        this.refreshIndicator();
     }
 
-    refreshStatusBar() {
-        const active = this.store.getActive();
-        this.statusBarEl?.setText(active ? `Context: ${active.name}` : '');
-        this.statusBarEl?.toggle(!!active);
+    /** Show whether the open tabs belong to a context, and which one. */
+    refreshIndicator() {
+        const name = this.store.getActive()?.name ?? null;
+
+        // Mobile has no status bar, so there the line is the only sign.
+        this.app.workspace.containerEl.toggleClass(
+            'contexts-is-active',
+            name !== null && this.settings.highlightActiveContext
+        );
+
+        if (!this.statusBarEl) {
+            return;
+        }
+
+        // Someone who has never saved a context does not need to know they are not in one.
+        this.statusBarEl.toggle(name !== null || this.store.list().length > 0);
+
+        const text = name === null ? 'No context' : `Context: ${name}`;
+        if (this.statusBarEl.textContent !== text) {
+            // A new element, so that its animation plays on every change.
+            this.statusBarEl.empty();
+            this.statusBarEl.createSpan({ text, cls: 'contexts-badge' });
+        }
+        this.statusBarEl.toggleClass('contexts-is-active', name !== null);
     }
 
     /** Settings on disk, null if there are none, or undefined if they cannot be read. */
