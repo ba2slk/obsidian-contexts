@@ -39,3 +39,34 @@
 .contexts-back-button {
     font-weight: bold;
 }
+/* Context badge, in the status bar: filled while in a context, outlined otherwise */
+.contexts-badge {
+    padding: 1px 8px;
+    line-height: 1.5;
+    border: 1px solid var(--background-modifier-border-hover);
+    border-radius: 10px;
+    max-width: 24em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    animation: contexts-changed 700ms ease-out;
+}
+
+.contexts-is-active > .contexts-badge {
+    background-color: var(--interactive-accent);
+    border-color: var(--interactive-accent);
+    color: var(--text-on-accent);
+    font-weight: var(--font-semibold);
+}
+
+@keyframes contexts-changed {
+    from { box-shadow: 0 0 0 0 var(--interactive-accent); }
+    40% { box-shadow: 0 0 0 5px var(--interactive-accent); }
+    to { box-shadow: 0 0 0 5px transparent; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .contexts-badge {
+        animation: none;
+    }
+}

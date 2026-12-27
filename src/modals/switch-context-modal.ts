@@ -1,5 +1,6 @@
-import { App, Modal, Notice, Setting, WorkspaceLeaf, TFile } from 'obsidian';
+import { App, Modal, Setting } from 'obsidian';
 import type ContextsPlugin from '../main';
+import { switchToContext } from '../actions';
 
 export class SwitchContextModal extends Modal {
     plugin: ContextsPlugin;
@@ -16,58 +17,26 @@ export class SwitchContextModal extends Modal {
             .setName('Switch context')
             .setHeading();
 
-        this.plugin.settings.savedContexts.forEach(context => {
+        const activeName = this.plugin.store.getActive()?.name ?? null;
+
+        this.plugin.store.list().forEach(context => {
+            const summary = `${context.items.length} items`;
+
             new Setting(contentEl)
                 .setName(context.name)
-                .setDesc(`${context.items.length} items`)
+                .setDesc(context.name === activeName ? `${summary} · current` : summary)
                 .addButton(button => button
                     .setButtonText('Switch')
                     .setCta()
                     .onClick(() => {
                         void (async () => {
-                            const filesToOpen: TFile[] = [];
-                            
-                            // items 순회
-                            for (const path of context.items) {
-                                const file = this.app.vault.getAbstractFileByPath(path);
-                                if (file instanceof TFile) {
-                                    filesToOpen.push(file);
-                                } else {
-                                    new Notice(`File not found: ${path}`);
-                                }
+                            // Resolve by name at call time, same as the per-context
+                            // hotkey commands: the context may have been deleted or
+                            // rewritten since this modal was opened.
+                            const target = this.plugin.store.get(context.name);
+                            if (target && await switchToContext(this.plugin, target)) {
+                                this.close();
                             }
-
-                            if (filesToOpen.length === 0) {
-                                new Notice(`No valid files found in context "${context.name}"`);
-                                return;
-                            }
-
-                            const currentLeaves: WorkspaceLeaf[] = [];
-                            this.app.workspace.iterateRootLeaves((leaf) => {
-                                currentLeaves.push(leaf);
-                            });
-
-                            const isEmptyState = currentLeaves.length === 1 && currentLeaves[0].view.getViewType() === 'empty';
-                            let leavesToDetach = [...currentLeaves]; 
-
-                            for (let i = 0; i < filesToOpen.length; i++) {
-                                const file = filesToOpen[i];
-                                let leaf: WorkspaceLeaf;
-
-                                if (i === 0 && isEmptyState) {
-                                    leaf = currentLeaves[0];
-                                    leavesToDetach = leavesToDetach.filter(l => l !== leaf);
-                                } else {
-                                    leaf = this.app.workspace.getLeaf('tab');
-                                }
-
-                                await leaf.openFile(file);
-                            }
-
-                            leavesToDetach.forEach(leaf => leaf.detach());
-
-                            new Notice(`Switched to context "${context.name}"`);
-                            this.close();
                         })();
                     })
                 )

@@ -21,7 +21,14 @@ export class FakeEl {
     }
     createDiv(options?: { text?: string }) { return this.createEl('div', options); }
     createSpan(options?: { text?: string }) { return this.createEl('span', options); }
-    addClass() {}
+    visible = true;
+    classes = new Set<string>();
+    setAttribute() {}
+    get textContent(): string { return this.text + this.children.map(child => child.textContent).join(''); }
+    addClass(...names: string[]) { names.forEach(name => this.classes.add(name)); }
+    removeClass(name: string) { this.classes.delete(name); }
+    toggleClass(name: string, on: boolean) { if (on) this.addClass(name); else this.removeClass(name); }
+    toggle(visible: boolean) { this.visible = visible; }
     setText(text: string) { this.text = text; }
     addEventListener(type: string, listener: (event: any) => void) {
         (this.listeners[type] ??= []).push(listener);
@@ -106,8 +113,11 @@ export class Plugin {
 
     constructor(public app: any) {}
     addRibbonIcon() { return { remove() {} }; }
+    addStatusBarItem() { return new FakeEl(); }
+    registerEvent() {}
     addSettingTab(tab: any) { this.settingTab = tab; }
     addCommand(command: any) { this.commands.push(command); }
+    removeCommand(id: string) { this.commands = this.commands.filter(command => command.id !== id); }
     async loadData(): Promise<any> { return null; }
     async saveData(_data: any): Promise<void> {}
 }
@@ -118,6 +128,8 @@ export class PluginSettingTab {
 }
 export class TFile { path = ''; name = ''; }
 export class TFolder { path = ''; name = ''; parent: TFolder | null = null; children: (TFile | TFolder)[] = []; }
+export class WorkspaceWindow {}
 export class FileView { file: TFile | null = null; getViewType() { return 'markdown'; } }
 
+export const Platform = { isMobile: false };
 export const normalizePath = (path: string) => path;

@@ -1,6 +1,6 @@
 import { App, Modal, normalizePath, Notice, Setting } from 'obsidian';
 import type ContextsPlugin from '../main';
-import { ConfirmOverwriteModal } from './confirm-overwrite-modal';
+import { saveContextAs } from '../actions';
 import { FileSelectorModal } from './file-selector-modal';
 
 export class ManageContextsModal extends Modal {
@@ -83,39 +83,23 @@ export class ManageContextsModal extends Modal {
                 .setCta()
                 .onClick(() => {
                     void (async () => {
-                        if (!this.newContextName) {
+                        const name = this.newContextName.trim();
+                        const items = [...this.newContextItems];
+                        if (!name) {
                             new Notice('Please enter a context name.');
                             return;
                         }
-                        if (this.newContextItems.length === 0) {
+                        if (items.length === 0) {
                             new Notice('Please add at least one file.');
                             return;
                         }
 
-                        const executeSave = async () => {
-                            this.plugin.settings.savedContexts = this.plugin.settings.savedContexts.filter(c => c.name !== this.newContextName);
-                            
-                            this.plugin.settings.savedContexts.push({
-                                name: this.newContextName,
-                                items: [...this.newContextItems]
-                            });
-                            
-                            await this.plugin.saveSettings();
-                            new Notice(`Context "${this.newContextName}" created.`);
-                            
+                        await saveContextAs(this.plugin, name, () => items, () => {
+                            new Notice(`Context "${name}" created.`);
                             this.newContextName = '';
                             this.newContextItems = [];
                             this.display();
-                        };
-
-                        const exists = this.plugin.settings.savedContexts.some(c => c.name === this.newContextName);
-                        if (exists) {
-                            new ConfirmOverwriteModal(this.app, this.newContextName, () => {
-                                void executeSave();
-                            }).open();
-                        } else {
-                            await executeSave();
-                        }
+                        });
                     })();
                 }));
 
@@ -125,10 +109,10 @@ export class ManageContextsModal extends Modal {
             .setName('Existing contexts')
             .setHeading();
 
-        if (this.plugin.settings.savedContexts.length === 0) {
+        if (this.plugin.store.list().length === 0) {
             contentEl.createEl('p', {text: 'No saved contexts yet.'});
         } else {
-            this.plugin.settings.savedContexts.forEach(context => {
+            this.plugin.store.list().forEach(context => {
                 new Setting(contentEl)
                     .setName(context.name)
                     .setDesc(`${context.items.length} items`)
