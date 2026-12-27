@@ -579,9 +579,11 @@ describe('checking the active context before saving', () => {
         const h = await setup(true, ['a.md', 'dir/d.md']);
         h.workspace.rename('a.md', 'renamed.md');
         h.workspace.rename('dir', 'moved');
-        await h.run('switch-to:B');
 
-        expect(h.disk.data.savedContexts[0].items).toEqual(['renamed.md', 'moved/d.md']);
+        // Checked before switching: auto-save would write the new paths anyway.
+        expect(h.saved('A')).toEqual(['renamed.md', 'moved/d.md']);
+        expect(h.plugin.store.getStatus(h.workspace.openPaths())).toBe('clean');
+        await h.run('switch-to:B');
         expect(notices().some(text => text.includes('auto-save'))).toBe(false);
 
         h.workspace.rename('renamed.md', 'again.md');
