@@ -1,7 +1,7 @@
 {
 	"id": "contexts",
 	"name": "Contexts",
-	"version": "1.1.1",
+	"version": "1.2.0",
 	"minAppVersion": "1.8.7",
 	"description": "Save and switch between working contexts — sync-safe across desktop and mobile. Supports any type of file.",
 	"author": "ba2slk",
