@@ -39,7 +39,7 @@
 .contexts-back-button {
     font-weight: bold;
 }
-/* Status bar: a filled badge while in a context, an outlined one otherwise */
+/* Context badge, in the status bar: filled while in a context, outlined otherwise */
 .contexts-badge {
     padding: 1px 8px;
     line-height: 1.5;

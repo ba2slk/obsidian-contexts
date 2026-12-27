@@ -50,5 +50,5 @@ The scenarios do not cover these:
 
 - Mobile, where there is no status bar
 - Obsidian Sync or another sync tool between two devices. The scenarios only edit files from outside.
-- How notices, dialogs and the status bar look
+- How notices, dialogs and the context badge look
 - Restarting the app. The scenarios only reload the plugin.

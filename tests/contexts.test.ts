@@ -576,8 +576,8 @@ describe('checking the active context before saving', () => {
 
     it('shows whether the user is in a context, and which one', async () => {
         const h = await setup();
-        const bar = h.plugin.statusBarEl;
-        const shown = () => [bar.textContent, bar.classes.has('contexts-is-active')];
+        const badge = h.plugin.badgeEl;
+        const shown = () => [badge.textContent, badge.classes.has('contexts-is-active')];
         expect(shown()).toEqual(['A', true]);
 
         await h.run('switch-to:B');
@@ -591,26 +591,26 @@ describe('checking the active context before saving', () => {
 
         await h.plugin.deleteContext({ name: 'A', items: [] });
         expect(shown()).toEqual(['Roaming', false]);
-        expect(bar.visible).toBe(true);
+        expect(badge.visible).toBe(true);
     });
 
-    it('shows no indicator to someone without saved contexts', async () => {
+    it('shows no context badge to someone without saved contexts', async () => {
         const { plugin } = await loadPlugin(makeWorkspace([], []).app);
 
-        expect(plugin.statusBarEl.visible).toBe(false);
+        expect(plugin.badgeEl.visible).toBe(false);
     });
 
     it('replaces the badge only when the context changes', async () => {
         const h = await setup();
-        const badge = h.plugin.statusBarEl.children[0];
+        const badge = h.plugin.badgeEl.children[0];
 
         await h.run('update-current-context');
-        expect(h.plugin.statusBarEl.children[0]).toBe(badge);
+        expect(h.plugin.badgeEl.children[0]).toBe(badge);
     });
 
-    it('opens the switch dialog from the status bar', async () => {
+    it('opens the switch dialog from the context badge', async () => {
         const h = await setup();
-        h.plugin.statusBarEl.trigger('click');
+        h.plugin.badgeEl.trigger('click');
 
         expect(lastModal()).toBeInstanceOf(SwitchContextModal);
     });

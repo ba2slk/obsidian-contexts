@@ -15,6 +15,7 @@ Contexts supports **all file types** including **PDFs, Canvases, Images, and Mar
 - **Quick Update:** Re-save the context you are already in with `Contexts: Update current context` — no naming, and no dialog unless the update looks risky.
 - **Auto-Save on Switch:** Optionally save the outgoing context before switching away, so you return to where you left off. It skips saving, and tells you, if most of the context's files were replaced by others or the context was changed elsewhere. Off by default; enable it in settings.
 - **Undo a Switch:** `Contexts: Restore previous tabs` brings back the tabs your last switch replaced, even if they were never saved. Unsaved tabs are kept until you restore them or replace other unsaved tabs.
+- **Context Badge:** See in the status bar which context you are in. Click it to switch.
 - **Per-Context Hotkeys:** Every saved context gets its own `Switch to "…"` command, so you can bind a key to the contexts you use most.
 - **Management UI:**
     - View and delete saved contexts.
@@ -43,7 +44,7 @@ Files that are missing or could not be opened on this device, for example becaus
 
 If you have not saved or switched to a context yet, this opens the normal save dialog instead.
 
-On desktop, a badge in the status bar shows the name of the context you are in, or `Roaming` outside any context. Click it to switch. To keep your tabs but work outside any context, run `Contexts: Leave current context`.
+On desktop, the **context badge** in the status bar shows the name of the context you are in, or `Roaming` outside any context. Click it to switch. To keep your tabs but work outside any context, run `Contexts: Leave current context`.
 
 To have this happen automatically when you switch away from a context, enable **Auto-save on switch** in **Settings** > **Contexts**.
 

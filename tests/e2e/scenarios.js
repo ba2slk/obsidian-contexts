@@ -37,9 +37,9 @@ window.contextsE2E = { done: false, results: [] };
     const readData = () => JSON.parse(fs.readFileSync(dataFile, 'utf8'));
     const saved = name => readData().savedContexts.find(context => context.name === name)?.items.map(withoutFolder);
     const modal = () => [...document.querySelectorAll('.modal')].pop();
-    /** What the badge says, or null outside any context. */
-    const statusBar = () => {
-        const el = plugin().statusBarEl;
+    /** What the context badge says, or null outside any context. */
+    const badge = () => {
+        const el = plugin().badgeEl;
         return el?.classList.contains('contexts-is-active') ? el.textContent : null;
     };
 
@@ -141,7 +141,7 @@ window.contextsE2E = { done: false, results: [] };
             await command('save-context');
             typeName('작업 "1"/x', { enter: true });
             await sleep(400);
-            return [[saved('작업 "1"/x'), statusBar(), !!modal()], [['a.md', 'b.md'], '작업 "1"/x', false]];
+            return [[saved('작업 "1"/x'), badge(), !!modal()], [['a.md', 'b.md'], '작업 "1"/x', false]];
         },
         'The command of a context with an odd name works': async () => {
             await openOnly('c.md');
@@ -176,7 +176,7 @@ window.contextsE2E = { done: false, results: [] };
             await openOnly('x.md');
             await command('switch-context');
             await click('Switch', 'A');
-            return [[tabs(), !!modal(), statusBar()], [['a.md', 'b.md'], false, 'A']];
+            return [[tabs(), !!modal(), badge()], [['a.md', 'b.md'], false, 'A']];
         },
         'Switching to the active context reloads it': async () => {
             await openOnly('a.md');
@@ -188,7 +188,7 @@ window.contextsE2E = { done: false, results: [] };
             await command('switch-to:A');
             ['B', 'C', 'B'].forEach(name => app.commands.executeCommandById(`contexts:switch-to:${name}`));
             await sleep(900);
-            return [[tabs(), statusBar(), saved('A')], [['c.md'], 'B', ['a.md', 'b.md']]];
+            return [[tabs(), badge(), saved('A')], [['c.md'], 'B', ['a.md', 'b.md']]];
         },
         'No file is lost when the active tab is empty': async () => {
             await reset(TWO, { autoSave: true });
@@ -251,7 +251,7 @@ window.contextsE2E = { done: false, results: [] };
         },
         'Those tabs can be restored with their context': async () => {
             await command('restore-previous-tabs');
-            return [[tabs(), statusBar()], [['x.md'], 'A']];
+            return [[tabs(), badge()], [['x.md'], 'A']];
         },
         'Mostly replaced tabs are not auto-saved': async () => {
             await reset({ A: ['a.md', 'b.md', 'c.md'], B: ['c.md'] }, { autoSave: true });
@@ -279,17 +279,17 @@ window.contextsE2E = { done: false, results: [] };
             await openOnly('x.md', 'c.md');
             await command('switch-to:A');
             await command('restore-previous-tabs');
-            return [[tabs(), statusBar()], [['x.md', 'c.md'], null]];
+            return [[tabs(), badge()], [['x.md', 'c.md'], null]];
         },
         'Restoring again goes back to the context': async () => {
             await command('restore-previous-tabs');
-            return [[tabs(), statusBar()], [['a.md', 'b.md'], 'A']];
+            return [[tabs(), badge()], [['a.md', 'b.md'], 'A']];
         },
         'Leave keeps the tabs and saves nothing': async () => {
             await reset(TWO, { autoSave: true });
             await command('switch-to:A');
             await command('leave-current-context');
-            const left = [tabs(), statusBar()];
+            const left = [tabs(), badge()];
             await open('x.md');
             await command('switch-to:B');
             return [[...left, saved('A')], [['a.md', 'b.md'], null, ['a.md', 'b.md']]];
@@ -342,7 +342,7 @@ window.contextsE2E = { done: false, results: [] };
             await command('switch-to:A');
             await editOutside(data => { data.savedContexts.shift(); });
             return [
-                [tabs(), statusBar(), 'contexts:switch-to:A' in app.commands.commands],
+                [tabs(), badge(), 'contexts:switch-to:A' in app.commands.commands],
                 [['a.md', 'b.md'], null, false]
             ];
         },
@@ -464,12 +464,12 @@ window.contextsE2E = { done: false, results: [] };
             } finally {
                 leafType.openFile = openFile;
             }
-            return [[tabs(), saw(/Could not switch/), statusBar()], [['x.md', 'c.md'], true, null]];
+            return [[tabs(), saw(/Could not switch/), badge()], [['x.md', 'c.md'], true, null]];
         },
         'The tabs stay if every file of a context is missing': async () => {
             await reset({ A: ['gone.md'] });
             await command('switch-to:A');
-            return [[tabs(), statusBar()], [['x.md', 'c.md'], null]];
+            return [[tabs(), badge()], [['x.md', 'c.md'], null]];
         },
 
         // Managing
@@ -482,14 +482,14 @@ window.contextsE2E = { done: false, results: [] };
             await click('📄 x.md');
             await click('Create context');
             await closeModals();
-            return [[saved('Picked'), statusBar()], [['x.md'], null]];
+            return [[saved('Picked'), badge()], [['x.md'], null]];
         },
         'Deleting the active context keeps its tabs': async () => {
             await reset(TWO);
             await command('switch-to:A');
             await command('manage-context');
             await click('Delete', 'A');
-            const bar = statusBar();
+            const bar = badge();
             await closeModals();
             return [[bar, tabs(), saved('A') ?? null], [null, ['a.md', 'b.md'], null]];
         },
@@ -513,7 +513,7 @@ window.contextsE2E = { done: false, results: [] };
             await plugins.disablePlugin('contexts');
             await plugins.enablePlugin('contexts');
             await sleep(400);
-            return [statusBar(), 'A'];
+            return [badge(), 'A'];
         },
         'Update still needs no name after a reload': async () => {
             await open('x.md');

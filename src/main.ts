@@ -37,7 +37,7 @@ function asSettings(value: object): ContextsPluginSettings {
 export default class ContextsPlugin extends Plugin {
     settings: ContextsPluginSettings;
     ribbonIconEl: HTMLElement | null = null;
-    statusBarEl: HTMLElement | null = null;
+    badgeEl: HTMLElement | null = null;
     /** The running switch, save or delete. Only one may run at a time. */
     operation: Promise<unknown> | null = null;
     operationStartedAt = 0;
@@ -64,7 +64,7 @@ export default class ContextsPlugin extends Plugin {
                 get: () => asActiveState(this.app.loadLocalStorage(ACTIVE_CONTEXT_KEY)),
                 set: (state) => {
                     this.saveOnDevice(ACTIVE_CONTEXT_KEY, state);
-                    this.refreshIndicator();
+                    this.refreshBadge();
                 }
             },
             {
@@ -78,9 +78,9 @@ export default class ContextsPlugin extends Plugin {
 
         // Obsidian mobile has no status bar.
         if (!Platform.isMobile) {
-            this.statusBarEl = this.addStatusBarItem();
-            this.statusBarEl.addClass('contexts-status', 'mod-clickable');
-            this.statusBarEl.addEventListener('click', () => { new SwitchContextModal(this.app, this).open(); });
+            this.badgeEl = this.addStatusBarItem();
+            this.badgeEl.addClass('contexts-status', 'mod-clickable');
+            this.badgeEl.addEventListener('click', () => { new SwitchContextModal(this.app, this).open(); });
         }
         this.refresh();
 
@@ -197,28 +197,28 @@ export default class ContextsPlugin extends Plugin {
     refresh() {
         this.refreshRibbonIcon();
         refreshContextCommands(this);
-        this.refreshIndicator();
+        this.refreshBadge();
     }
 
-    /** Show whether the open tabs belong to a context, and which one. */
-    refreshIndicator() {
+    /** The context badge: whether the user is in a context, and which one. */
+    refreshBadge() {
         const name = this.store.getActive()?.name ?? null;
 
-        if (!this.statusBarEl) {
+        if (!this.badgeEl) {
             return;
         }
 
         // Someone who has never saved a context does not need to know they are not in one.
-        this.statusBarEl.toggle(name !== null || this.store.list().length > 0);
+        this.badgeEl.toggle(name !== null || this.store.list().length > 0);
 
         const text = name ?? 'Roaming';
-        if (this.statusBarEl.textContent !== text) {
+        if (this.badgeEl.textContent !== text) {
             // A new element, so that its animation plays on every change.
-            this.statusBarEl.empty();
-            this.statusBarEl.createSpan({ text, cls: 'contexts-badge' });
-            this.statusBarEl.setAttribute('aria-label', name === null ? 'Not in a context. Click to enter one.' : 'Current context. Click to switch.');
+            this.badgeEl.empty();
+            this.badgeEl.createSpan({ text, cls: 'contexts-badge' });
+            this.badgeEl.setAttribute('aria-label', name === null ? 'Not in a context. Click to enter one.' : 'Current context. Click to switch.');
         }
-        this.statusBarEl.toggleClass('contexts-is-active', name !== null);
+        this.badgeEl.toggleClass('contexts-is-active', name !== null);
     }
 
     /** Settings on disk, null if there are none, or undefined if they cannot be read. */
